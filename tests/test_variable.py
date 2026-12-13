@@ -1,4 +1,5 @@
 from variable import build
+from webfont import variable as webfont
 from font import build as base
 
 
@@ -21,11 +22,11 @@ def test_master_inputs():
 
 
 def test_variable_css(monkeypatch, tmp_path):
-    monkeypatch.setattr(build, "plan", lambda path: build.web.build_google_japanese_subset_plan(
+    monkeypatch.setattr(webfont, "plan", lambda path, **kwargs: webfont.build_subset_plan(
         {ord(c) for c in "Aか日"}
     ))
     covered = set()
-    for (_, target, points), rule in build.entries("font.ttf", tmp_path):
+    for (_, target, points), rule in webfont.entries("font.ttf", tmp_path):
         assert target.endswith(".woff2")
         assert "font-weight:100 800;" in rule
         assert "unicode-range:U+" in rule
@@ -55,7 +56,7 @@ def test_mark_coverage_preserves_anchor_association():
 def test_subset_cmap_allows_only_supported_bidi_mirrors():
     less, greater, other = map(ord, "<>A")
     all_points = {less, greater, other}
-    assert build.check_subset_cmap({less, greater}, (less,), all_points)
-    assert not build.check_subset_cmap({greater}, (less,), all_points)
-    assert not build.check_subset_cmap({less, other}, (less,), all_points)
-    assert not build.check_subset_cmap({less, greater}, (less,), {less})
+    assert webfont.check_subset_cmap({less, greater}, (less,), all_points)
+    assert not webfont.check_subset_cmap({greater}, (less,), all_points)
+    assert not webfont.check_subset_cmap({less, other}, (less,), all_points)
+    assert not webfont.check_subset_cmap({less, greater}, (less,), {less})

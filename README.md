@@ -94,6 +94,18 @@ h1 {
 Apple Silicon 搭載の Mac と x86_64 Linux で、Nix を使ってフォントを生成できます。
 ビルド手順とテスト方法は [開発ガイド](docs/ARCHITECTURE.md) を参照してください。
 
+### Web フォントの転送量を比較する
+
+同じ可変 TTF から従来の分割と最適化後の分割を生成し、英語、記事、設定画面、フォームなどの文面で、初回読み込みに必要な容量とファイル数を比較できます。
+
+```sh
+nix build .#benchmark -o result-benchmark
+cat result-benchmark/benchmark.md
+```
+
+結果は CSS の文字範囲と生成ファイルの実サイズから算出した推定値です。
+[比較条件と独自の文面を使う方法](docs/ARCHITECTURE.md#ベンチマーク) も参照してください。
+
 ## 出典とライセンス
 
 - ビルドコードとドキュメントは [MIT License](LICENSE) です。元プロジェクトの作者は Yamato Iizuka 氏です。

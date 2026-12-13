@@ -31,8 +31,64 @@ cp -R result-webfont/. "$dest/"
 1. [flake.nix](../flake.nix) が `flake.lock` の Nix 入力と `uv.lock` の Python パッケージを使い、uv2nix で Python 3.13 の環境を構築します。元フォントと日本語の分割定義は `vendor/` に固定しています。
 2. [font.build](../src/font/build.py) が Inter Variable と Noto Sans JP から 100 刻みで 8 個の中間マスターを作ります。これらはビルド中だけ使用します。
 3. [variable.build](../src/variable/build.py) が各マスターのグリフ順と文字マップを照合し、マーク位置の並びを揃えてから fontTools varLib で 1 個の可変 TTF を生成します。
-4. [webfont.build](../src/webfont/build.py) が `japanese_default.txt` の順に文字を割り当て、未割り当ての文字を追加で分割します。各 WOFF2 はウェイト軸を維持し、生成した CSS が各ファイルの文字範囲を指定します。
+4. [webfont.strategy](../src/webfont/strategy.py) が文字をグループに分け、[webfont.variable](../src/webfont/variable.py) が可変 WOFF2 と `variable.css` を生成します。
 5. [package_release.py](../scripts/package_release.py) が配布ファイルを選別し、ZIP 内の順序・時刻・パーミッションを固定して、2 個の ZIP と SHA-256 の一覧を生成します。
+
+## Web フォントの分割
+
+比較元の `webfont-reference` は [Google Fonts の日本語分割定義](../vendor/nam-files/slices/japanese_default.txt) を使い、定義外の文字も追加のグループに収録します。現在の入力では計 128 ファイルです。
+
+既定の `webfont` では、最初に以下の文字を独立させます。
+
+- 印字可能な ASCII（半角スペースを含む）、改行しないスペース、円記号、欧文の引用符やダッシュ
+- ひらがなとカタカナをそれぞれ「な」「ナ」の前で分けた 4 グループ
+- 和文の句読点・記号、検索や編集などの操作に使う漢字、日付や時刻の漢字の 3 グループ
+
+残りの文字は元のグループを維持し、40 文字以上のグループを Unicode 順で二等分します。分割後に 20 文字を下回る小さなファイルが増えないようにしています。
+Google の定義外のグループは分割せず、空のグループは出力しません。現在の入力では 251 ファイルです。
+分割数とファイル名は入力や分割定義で変わるため、利用する側では `variable.css` を参照してください。
+
+各コードポイントを CSS 上で一度だけ割り当て、全範囲が TTF の Unicode 文字マップと一致することを検証します。JIS 水準による文字の除外はありません。
+fontTools が右から左に書く言語のために保持する鏡像文字は、WOFF2 内で重複する場合があります。
+
+## ベンチマーク
+
+```sh
+nix build .#benchmark -o result-benchmark
+cat result-benchmark/benchmark.md
+```
+
+同じ TTF と依存関係を使って両方式をビルドし、[サンプル文面](../benchmarks/samples.json) ごとに比較します。
+[ベンチマーク](../benchmarks/benchmark.py) は生成された CSS と WOFF2 を読み、次の値を算出します。
+
+- **全体**　収録コードポイント数、WOFF2 の数・合計容量・最大容量、CSS の圧縮前後の容量。
+- **文面ごと**　キャッシュが空のときに文字範囲が一致する WOFF2 を各 1 回計上し、CSS の Brotli 圧縮サイズ（品質 5）を 1 回加算します。WOFF2 件数に CSS は含みません。
+- **削減率**　従来と比べた転送量の減少割合です。負の値は増加を示します。分割によって転送量が減っても、リクエスト数が増える場合があります。
+
+一覧は `benchmark.md`、バイト数・対象ファイル名・未収録のコードポイントなどの詳細は `benchmark.json` に出力します。
+両方式で文字範囲が異なる場合は比較を中止します。未収録の文字はフォールバック先の通信量を含めず、別途表示します。
+実際の通信量はブラウザの文字選択、キャッシュ、配信時の CSS の結合・圧縮で変わります。HTTP ヘッダー、遅延、描画時間は測定していません。
+
+### 独自の文面を使う
+
+UTF-8 の JSON オブジェクトで、サンプル名と表示テキストを指定します。例として `my-samples.json` に次の内容を保存します。
+
+```json
+{
+  "案内": "本日は通常どおり開館しています。",
+  "English": "Opening hours: 9:00 AM – 5:00 PM"
+}
+```
+
+```sh
+nix build .#webfont-reference -o result-reference
+nix build .#webfont -o result-webfont
+nix develop -c python benchmarks/benchmark.py \
+  --reference result-reference --webfont result-webfont \
+  --samples my-samples.json --output dist/benchmark
+```
+
+`--reference` には展開した旧版の Web フォントも指定できます。このツールは本プロジェクトの ZIP に含まれる形式の `variable.css` と `w/` を読みます。
 
 ## 検証
 
@@ -66,6 +122,7 @@ GitHub Actions と Nix はそれぞれ 1 グループ、uv はマイナー・パ
 
 [CI](../.github/workflows/ci.yml) は `main` への push、`main` 宛てのプルリクエスト、手動実行、リリースタグの push で動作します。
 Linux と macOS でテストとビルドを行い、Linux で作成した配布ファイルを `fonts` アーティファクトとして 7 日間保存します。
+Linux ではベンチマークも実行します。結果はジョブのサマリーに表示され、Markdown と JSON を `benchmark` アーティファクトから 7 日間取得できます。
 手動実行では成果物の確認まで行えます。
 
 新しいバージョンを公開する手順は次のとおりです。

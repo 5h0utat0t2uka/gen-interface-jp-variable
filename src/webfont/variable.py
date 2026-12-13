@@ -1,0 +1,64 @@
+"""Package variable WOFF2 subsets, CSS and notices."""
+from fontTools.ttLib import TTFont
+from fontTools.unicodedata import mirrored
+
+from variable.build import FAMILY, axis_check, licenses, verify_font
+from webfont import build as web
+from webfont.strategy import build_subset_plan
+
+
+def plan(path, *, reference=False):
+    with TTFont(path) as font:
+        supported = set(font.getBestCmap())
+    planner = web.build_google_japanese_subset_plan if reference else build_subset_plan
+    groups = planner(supported)
+    assigned = set()
+    for group in groups:
+        if not group.codepoints or assigned.intersection(group.codepoints):
+            raise ValueError(f"Empty or overlapping subset: {group.name}")
+        assigned.update(group.codepoints)
+    if assigned != supported:
+        raise ValueError("Subset plan does not cover the font cmap")
+    return groups
+
+
+def entries(path, out, *, reference=False):
+    for i, group in enumerate(plan(path, reference=reference)):
+        url = f"w/{i:03}.woff2"
+        ranges = web.format_unicode_range(group.codepoints).replace(", ", ",")
+        css = (f'@font-face{{font-family:"{FAMILY}";font-style:normal;font-weight:100 800;'
+               f'font-display:swap;src:url("./{url}") format("woff2");unicode-range:{ranges};}}\n')
+        yield (str(path), str(out / url), group.codepoints), css
+
+
+def build_web(path, out, jobs, *, reference=False):
+    licenses(out)
+    tasks, rules = zip(*entries(path, out, reference=reference))
+    web._run_subset_tasks(list(tasks), jobs, out)
+    (out / "variable.css").write_text("".join(rules), encoding="utf-8")
+
+
+def check_subset_cmap(actual, points, supported):
+    # fontTools retains the BiDi counterpart of mirrored characters for rtlm.
+    # CSS selects only the original disjoint sets, including for these pairs.
+    expected = set(points)
+    mirrors = {mirrored(cp) for cp in expected} & supported
+    return expected <= actual <= expected | mirrors
+
+
+def check(path, out, *, reference=False):
+    verify_font(path)
+    with TTFont(path) as font:
+        supported = set(font.getBestCmap())
+    rules = []
+    for (_, target, points), rule in entries(path, out, reference=reference):
+        with TTFont(target) as font:
+            axis_check(font)
+            if not check_subset_cmap(set(font.getBestCmap()), points, supported):
+                raise ValueError(f"Subset cmap mismatch: {target}")
+        rules.append(rule)
+    if len(list((out / "w").glob("*.woff2"))) != len(rules):
+        raise ValueError("Unexpected WOFF2 files in output")
+    if (out / "variable.css").read_text(encoding="utf-8") != "".join(rules):
+        raise ValueError("Stylesheet does not match subsets")
+    print(f"Checked {len(rules)} variable WOFF2 files and CSS")

@@ -7,10 +7,8 @@ from pathlib import Path
 from fontTools import varLib
 from fontTools.designspaceLib import DesignSpaceDocument
 from fontTools.ttLib import TTFont
-from fontTools.unicodedata import mirrored
 
 from font import build as base
-from webfont import build as web
 
 FAMILY = "Gen Interface JP Variable"
 STEM = FAMILY.replace(" ", "")
@@ -126,61 +124,22 @@ def verify_font(path):
         print(f"{path.name}: {len(cmap)} codepoints, wght 100–800")
 
 
-def plan(path):
-    with TTFont(path) as font:
-        return web.build_google_japanese_subset_plan(font.getBestCmap())
-
-
-def entries(path, out):
-    for i, group in enumerate(plan(path)):
-        url = f"w/{i:03}.woff2"
-        ranges = web.format_unicode_range(group.codepoints).replace(", ", ",")
-        css = (f'@font-face{{font-family:"{FAMILY}";font-style:normal;font-weight:100 800;'
-               f'font-display:swap;src:url("./{url}") format("woff2");unicode-range:{ranges};}}\n')
-        yield (str(path), str(out / url), group.codepoints), css
-
-
-def build_web(path, out, jobs):
-    licenses(out)
-    tasks, rules = zip(*entries(path, out))
-    web._run_subset_tasks(list(tasks), jobs, out)
-    (out / "variable.css").write_text("".join(rules), encoding="utf-8")
-
-
-def check_subset_cmap(actual, points, supported):
-    # fontTools retains the BiDi counterpart of mirrored characters for rtlm.
-    # CSS selects only the original disjoint sets, including for these pairs.
-    expected = set(points)
-    mirrors = {mirrored(cp) for cp in expected} & supported
-    return expected <= actual <= expected | mirrors
-
-
-def check(path, out):
-    verify_font(path)
-    with TTFont(path) as font:
-        supported = set(font.getBestCmap())
-    rules = []
-    for (_, target, points), rule in entries(path, out):
-        with TTFont(target) as font:
-            axis_check(font)
-            if not check_subset_cmap(set(font.getBestCmap()), points, supported):
-                raise ValueError(f"Subset cmap mismatch: {target}")
-        rules.append(rule)
-    if (out / "variable.css").read_text(encoding="utf-8") != "".join(rules):
-        raise ValueError("Stylesheet does not match subsets")
-    print(f"Checked {len(rules)} variable WOFF2 files and CSS")
-
-
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("font", "web", "check"))
     parser.add_argument("--input", type=Path, default=ROOT / "dist/variable")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--jobs", type=int, default=2)
+    parser.add_argument("--reference", action="store_true", help="Use the original Google-based split for comparison")
     args = parser.parse_args()
     if args.action == "font":
+        if args.reference:
+            parser.error("--reference applies only to web and check")
         build_font(args.output)
-    elif args.action == "web":
-        build_web(args.input / FILE, args.output, args.jobs)
     else:
-        check(args.input / FILE, args.output)
+        from webfont.variable import build_web, check
+
+        if args.action == "web":
+            build_web(args.input / FILE, args.output, args.jobs, reference=args.reference)
+        else:
+            check(args.input / FILE, args.output, reference=args.reference)

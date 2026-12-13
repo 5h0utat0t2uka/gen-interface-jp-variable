@@ -41,17 +41,22 @@
             overlay
           ]);
           env = pythonSet.mkVirtualEnv "gen-interface-jp-env" workspace.deps.all;
-          sources = lib.fileset.toSource {
-            root = ./.;
-            fileset = lib.fileset.unions [ ./src ./vendor ./pyproject.toml ];
-          };
+          # Changes to the web split and benchmarks do not invalidate the TTF.
+          fontFiles = [
+            ./src/font ./src/variable ./src/parallel.py ./src/project_metadata.py
+            ./vendor/fonts ./pyproject.toml
+          ];
+          webFiles = fontFiles ++ [ ./src/webfont ./vendor/nam-files ];
           build = name: script: pkgs.stdenvNoCC.mkDerivation {
             pname = "gen-interface-jp-${name}";
             version = (builtins.fromTOML (builtins.readFile ./pyproject.toml)).project.version;
-            src = if name == "tests" then lib.fileset.toSource {
+            src = lib.fileset.toSource {
               root = ./.;
-              fileset = lib.fileset.unions [ ./src ./vendor ./pyproject.toml ./tests ];
-            } else sources;
+              fileset = lib.fileset.unions (
+                if name == "variable" then fontFiles
+                else webFiles ++ lib.optionals (name == "tests") [ ./tests ./benchmarks ]
+              );
+            };
             nativeBuildInputs = [ env ];
             dontConfigure = true;
             dontFixup = true;
@@ -70,11 +75,24 @@
           webfont = build "webfont" ''
             python -m variable.build web --input ${variable} --output "$out" --jobs "$jobs"
           '';
+          reference = build "webfont-reference" ''
+            python -m variable.build web --reference --input ${variable} --output "$out" --jobs "$jobs"
+            python -m variable.build check --reference --input ${variable} --output "$out"
+          '';
+          benchmark = pkgs.runCommand "gen-interface-jp-benchmark" { } ''
+            ${env}/bin/python ${./benchmarks/benchmark.py} \
+              --reference ${reference} --webfont ${webfont} \
+              --samples ${./benchmarks/samples.json} --output "$out"
+          '';
           release = pkgs.runCommand "gen-interface-jp-variable-release" { } ''
             ${pkgs.python313}/bin/python ${./scripts/package_release.py} ${variable} ${webfont} "$out"
           '';
         in {
-          packages = { inherit variable webfont release; default = webfont; };
+          packages = {
+            inherit variable webfont release benchmark;
+            webfont-reference = reference;
+            default = webfont;
+          };
           checks = {
             inherit release;
             lock = pkgs.runCommand "check-uv-lock" { } ''
