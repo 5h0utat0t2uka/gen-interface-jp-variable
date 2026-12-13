@@ -24,3 +24,7 @@ site/dist/
 
 # Project-local Node runtime
 .venv-node/
+
+# Nix output links
+/result
+/result-*

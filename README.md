@@ -1,3 +1,26 @@
+# Gen Interface JP Variable
+
+Experimental, unofficial variable edition of [Gen Interface JP](https://github.com/yamatoiizuka/gen-interface-jp). This fork targets the normal family with one weight axis (`wght` 100–800, default 400). The Display family remains static. The upstream npm package and demo site still refer to the original static fonts.
+
+[日本語のビルド手順](./README.ja.md) · [Upstream documentation](./docs/ARCHITECTURE.ja.md)
+
+## Nix
+
+The supported systems are Apple Silicon macOS and x86_64 Linux. Commit both `flake.lock` and `uv.lock`. Nix uses Python 3.13 and uv2nix to resolve the existing lock without a project-local virtual environment. The upstream `.python-version` applies when using uv directly.
+
+```sh
+nix develop
+nix build .#variable -o result-variable
+nix build .#webfont -o result-webfont
+nix flake check
+```
+
+The web package contains `variable.css`, relative `w/*.woff2` files and license notices. Keep these together. Use `font-family: "Gen Interface JP Variable", sans-serif` and select a weight with `font-weight`. Retain the OFL notices when redistributing.
+
+Both ends of the axis use the original Inter adjustments. Intermediate Latin masters come from Inter Variable at optical size 14. Their outlines may differ slightly from the upstream static Inter builds. The Japanese masters retain upstream weight mapping, spacing and punctuation adjustments. The build checks glyph order and coverage before interpolation and stops on incompatible outlines. Inspect typography at intermediate weights before production use.
+
+## Original project
+
 # Gen Interface JP
 
 <p>English | <strong><a href="https://github.com/yamatoiizuka/gen-interface-jp/blob/main/README.ja.md">日本語</a></strong></p>

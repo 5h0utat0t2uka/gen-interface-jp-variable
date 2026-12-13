@@ -367,7 +367,7 @@ def _build_inter_variable_instance(
     out_dir: str = INTERMEDIATE,
 ) -> str:
     """Instantiate InterVariable for the tuned Thin/ExtraBold Latin masters."""
-    config = INTER_VARIABLE_EDGE_WEIGHTS[weight_name]
+    config = INTER_VARIABLE_EDGE_WEIGHTS.get(weight_name, {"wght": weight_num, "outputWeight": weight_num})
     expected_weight = config["outputWeight"]
     if weight_num != expected_weight:
         raise ValueError(
@@ -408,7 +408,7 @@ def _inter_source_path(
     out_dir: str = INTERMEDIATE,
 ) -> str:
     """Return the Inter sub-font source, generating edge instances as needed."""
-    if weight_name in INTER_VARIABLE_EDGE_WEIGHTS:
+    if os.environ.get("GEN_VARIABLE_MASTERS") == "1" or weight_name in INTER_VARIABLE_EDGE_WEIGHTS:
         return _build_inter_variable_instance(family, weight_num, weight_name, out_dir)
     return _default_inter_static_path(family, weight_name)
 

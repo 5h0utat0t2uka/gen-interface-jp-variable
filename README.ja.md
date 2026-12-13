@@ -1,3 +1,37 @@
+# Gen Interface JP Variable
+
+[Gen Interface JP](https://github.com/yamatoiizuka/gen-interface-jp) をベースにした非公式の実験版です。通常版を対象に、太さを 100〜800 の範囲で連続的に変更できます。標準値は 400 です。Display 版と既存の npm 配布処理は静的フォント用です。
+
+## ビルド
+
+Apple Silicon の macOS と x86_64 Linux を対象にしています。Nix の Flakes を有効にしてください。Nix では Python 3.13 を使用し、uv2nix が既存の `uv.lock` を読み込みます。`uv sync` は不要です。
+
+```sh
+nix develop
+nix build .#variable -o result-variable
+nix build .#webfont -o result-webfont
+nix flake check
+```
+
+- `result-variable/GenInterfaceJPVariable.ttf` がデスクトップ用の可変フォントです。
+- Web 用は `result-webfont/` の中身をライセンスとともに配信します。`variable.css` が相対パスで `w/` の WOFF2 ファイルを参照します。
+- `nix flake check` では Python テストに加えて TTF の可変軸、サブセットの収録文字、CSS とファイルの対応を確認します。
+
+Next.js では、例えば出力一式を `public/fonts/gen/` にコピーし、ルートレイアウトで `<link rel="stylesheet" href="/fonts/gen/variable.css" />` を読み込みます。
+
+```css
+body {
+  font-family: "Gen Interface JP Variable", sans-serif;
+  font-weight: 425;
+}
+```
+
+## 生成方法
+
+欧文は全ウェイトを Inter Variable の `opsz=14` から生成します。両端は元の設計どおり 125 と 775 に補正し、中間の字形は静的版と多少異なる可能性があります。和文は元のウェイト補正と字詰めを継承します。8 個のマスターから fontTools で可変フォントを生成し、上流と同じ日本語用分割定義を適用します。本番導入前に中間ウェイトや約物の表示を確認してください。
+
+## 以下は元プロジェクトの説明です
+
 # Gen Interface JP
 
 <p><strong><a href="https://github.com/yamatoiizuka/gen-interface-jp/blob/main/README.md">English</a></strong> | 日本語</p>

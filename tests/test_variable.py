@@ -1,0 +1,59 @@
+from variable import build
+from font import build as base
+
+
+def test_axis():
+    space = build.designspace()
+    axis, = space.axes
+    assert (axis.tag, axis.minimum, axis.default, axis.maximum) == ("wght", 100, 400, 800)
+    assert [item.location["Weight"] for item in space.sources] == list(range(100, 801, 100))
+    assert space.findDefault().name == "Regular"
+    assert len(space.instances) == len(space.sources)
+
+
+def test_master_inputs(monkeypatch):
+    monkeypatch.setenv("GEN_VARIABLE_MASTERS", "1")
+    monkeypatch.setattr(base, "_build_inter_variable_instance", lambda f, w, name, out: w)
+    for weight, name, _ in base.WEIGHTS:
+        assert base._inter_source_path(base.FAMILIES["normal"], weight, name) == weight
+
+
+def test_variable_css(monkeypatch, tmp_path):
+    monkeypatch.setattr(build, "plan", lambda path: build.web.build_google_japanese_subset_plan(
+        {ord(c) for c in "Aか日"}
+    ))
+    covered = set()
+    for (_, target, points), rule in build.entries("font.ttf", tmp_path):
+        assert target.endswith(".woff2")
+        assert "font-weight:100 800;" in rule
+        assert "unicode-range:U+" in rule
+        assert not covered.intersection(points)
+        covered.update(points)
+    assert covered == {ord(c) for c in "Aか日"}
+
+
+def test_mark_coverage_preserves_anchor_association():
+    from types import SimpleNamespace as NS
+
+    coverage = NS(glyphs=["late", "early"])
+    marks = NS(MarkCoverage=coverage, MarkArray=NS(MarkRecord=[20, 10]))
+    other = NS(MarkCoverage=coverage, MarkArray=NS(MarkRecord=[200, 100]))
+    lookup = NS(SubTable=[marks, NS(ExtSubTable=other)])
+
+    class Font(dict):
+        def getGlyphID(self, name):
+            return {"early": 1, "late": 2}[name]
+
+    build.normalize_marks(Font(GPOS=NS(table=NS(LookupList=NS(Lookup=[lookup])))))
+    assert marks.MarkCoverage.glyphs == other.MarkCoverage.glyphs == ["early", "late"]
+    assert marks.MarkArray.MarkRecord == [10, 20]
+    assert other.MarkArray.MarkRecord == [100, 200]
+
+
+def test_subset_cmap_allows_only_supported_bidi_mirrors():
+    less, greater, other = map(ord, "<>A")
+    all_points = {less, greater, other}
+    assert build.check_subset_cmap({less, greater}, (less,), all_points)
+    assert not build.check_subset_cmap({greater}, (less,), all_points)
+    assert not build.check_subset_cmap({less, other}, (less,), all_points)
+    assert not build.check_subset_cmap({less, greater}, (less,), {less})
