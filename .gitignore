@@ -1,30 +1,10 @@
-# Python
 __pycache__/
-*.pyc
+*.py[cod]
 *.egg-info/
+.pytest_cache/
 .venv/
 venv/
-
-# Build output
 dist/
-
-# Scratch verification pages
-scratch.*.html
-
-# Node
-node_modules/
-site/node_modules/
-site/dist/
-.vite/
-.npm-cache/
-
-# OS
 .DS_Store
-.claude/
-
-# Project-local Node runtime
-.venv-node/
-
-# Nix output links
 /result
 /result-*

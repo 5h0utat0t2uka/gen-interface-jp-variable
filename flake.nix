@@ -41,10 +41,17 @@
             overlay
           ]);
           env = pythonSet.mkVirtualEnv "gen-interface-jp-env" workspace.deps.all;
+          sources = lib.fileset.toSource {
+            root = ./.;
+            fileset = lib.fileset.unions [ ./src ./vendor ./pyproject.toml ];
+          };
           build = name: script: pkgs.stdenvNoCC.mkDerivation {
             pname = "gen-interface-jp-${name}";
             version = (builtins.fromTOML (builtins.readFile ./pyproject.toml)).project.version;
-            src = ./.;
+            src = if name == "tests" then lib.fileset.toSource {
+              root = ./.;
+              fileset = lib.fileset.unions [ ./src ./vendor ./pyproject.toml ./tests ];
+            } else sources;
             nativeBuildInputs = [ env ];
             dontConfigure = true;
             dontFixup = true;
@@ -57,15 +64,26 @@
             dontInstall = true;
           };
           variable = build "variable" ''
-            GEN_VARIABLE_MASTERS=1 python -m font.build normal --jobs "$jobs"
+            python -m font.build normal --jobs "$jobs"
             python -m variable.build font --output "$out"
           '';
           webfont = build "webfont" ''
             python -m variable.build web --input ${variable} --output "$out" --jobs "$jobs"
           '';
+          release = pkgs.runCommand "gen-interface-jp-variable-release" { } ''
+            ${pkgs.python313}/bin/python ${./scripts/package_release.py} ${variable} ${webfont} "$out"
+          '';
         in {
-          packages = { inherit variable webfont; default = webfont; };
+          packages = { inherit variable webfont release; default = webfont; };
           checks = {
+            inherit release;
+            lock = pkgs.runCommand "check-uv-lock" { } ''
+              cp ${./pyproject.toml} pyproject.toml
+              cp ${./uv.lock} uv.lock
+              export UV_CACHE_DIR="$TMPDIR/uv-cache"
+              ${pkgs.uv}/bin/uv lock --check --offline --python ${pkgs.python313}/bin/python
+              touch "$out"
+            '';
             tests = build "tests" ''
               python -m pytest -q
               touch "$out"
@@ -76,7 +94,7 @@
             '';
           };
           shell = pkgs.mkShell {
-            packages = [ env pkgs.uv pkgs.gnumake ];
+            packages = [ env pkgs.uv ];
             PYTHON = "${env}/bin/python";
             UV_PYTHON = pythonSet.python.interpreter;
             UV_PYTHON_DOWNLOADS = "never";

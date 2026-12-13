@@ -24,13 +24,12 @@ SOFTWARE.
 
 Exceptions:
 
-The MIT terms above cover the build pipeline, site, and documentation in this
+The MIT terms above cover the build pipeline and documentation in this
 repository. The font files this project produces, and the upstream sources
 under `vendor/`, carry their own licenses:
 
-- Generated font files (TTF in dist/ttf/, WOFF2 in dist/webfont/, anything
-  shipped via the GitHub Release zip or the `gen-interface-jp` npm package)
-  — SIL Open Font License 1.1. See OFL.txt inside each release artifact.
+- Generated fonts (variable TTF and WOFF2) — SIL Open Font License 1.1.
+  See NOTICE.txt, OFL-Inter.txt and OFL-NotoSansJP.txt in each font archive.
 
 - vendor/fonts/Inter-4.1/        — SIL Open Font License 1.1
                                    (Copyright 2016 The Inter Project Authors)

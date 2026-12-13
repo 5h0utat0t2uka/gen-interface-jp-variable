@@ -11,11 +11,13 @@ def test_axis():
     assert len(space.instances) == len(space.sources)
 
 
-def test_master_inputs(monkeypatch):
-    monkeypatch.setenv("GEN_VARIABLE_MASTERS", "1")
-    monkeypatch.setattr(base, "_build_inter_variable_instance", lambda f, w, name, out: w)
-    for weight, name, _ in base.WEIGHTS:
-        assert base._inter_source_path(base.FAMILIES["normal"], weight, name) == weight
+def test_master_inputs():
+    assert [(weight, noto) for weight, _, noto in base.WEIGHTS] == [
+        (100, 100), (200, 270), (300, 355), (400, 465),
+        (500, 575), (600, 690), (700, 800), (800, 900),
+    ]
+    for source, (_, style, _) in zip(build.designspace().sources, base.WEIGHTS, strict=True):
+        assert source.path.endswith(f"/Gen Interface JP/GenInterfaceJP-{style}.ttf")
 
 
 def test_variable_css(monkeypatch, tmp_path):

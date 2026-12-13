@@ -26,6 +26,7 @@ def licenses(out):
     ]:
         shutil.copyfile(ROOT / "vendor/fonts" / filename, out / dest)
     (out / "NOTICE.txt").write_text(
+        "Copyright 2026 The Gen Interface JP Project Authors (https://github.com/yamatoiizuka/gen-interface-jp)\n"
         "Gen Interface JP Variable is an independent modification of Gen Interface JP\n"
         "by Yamato Iizuka (https://github.com/yamatoiizuka/gen-interface-jp).\n"
         "Distributed under the SIL Open Font License 1.1. See the accompanying OFL files.\n",

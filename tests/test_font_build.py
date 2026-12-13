@@ -56,8 +56,6 @@ from font.build import (
     _validate_font_integrity,
     _vertical_body_glyphs,
     _build_inter_variable_instance,
-    _default_inter_static_path,
-    _inter_source_path,
     FAMILIES,
     INTER_VARIABLE,
     INTER_VARIABLE_EDGE_WEIGHTS,
@@ -243,10 +241,9 @@ class TestProjectVersionMetadata:
 # ---------------------------------------------------------------------------
 
 @pytest.fixture(scope="module")
-def edge_instance_path(tmp_path_factory):
-    """Instantiate each InterVariable edge master once per module."""
-    if not Path(INTER_VARIABLE).is_file():
-        pytest.skip(f"Inter variable font not found at {INTER_VARIABLE}")
+def inter_instance_path(tmp_path_factory):
+    """Instantiate each InterVariable master once per module."""
+    assert Path(INTER_VARIABLE).is_file()
     out_dir = tmp_path_factory.mktemp("inter-edge")
     paths: dict[tuple[str, str], str] = {}
 
@@ -278,7 +275,7 @@ class TestInterVariableEdgeInstances:
     )
     def test_builds_edge_instance_with_static_metadata_and_full_layout(
         self,
-        edge_instance_path,
+        inter_instance_path,
         family_key,
         weight_num,
         weight_name,
@@ -290,10 +287,10 @@ class TestInterVariableEdgeInstances:
         assert family["interOpsz"] == expected_opsz
         assert INTER_VARIABLE_EDGE_WEIGHTS[weight_name]["wght"] == expected_wght
 
-        generated_path = edge_instance_path(family_key, weight_num, weight_name)
+        generated_path = inter_instance_path(family_key, weight_num, weight_name)
         generated = TTFont(generated_path)
         variable = TTFont(INTER_VARIABLE)
-        vendor_static = TTFont(_default_inter_static_path(family, weight_name))
+
 
         try:
             assert generated_path.endswith(
@@ -314,29 +311,32 @@ class TestInterVariableEdgeInstances:
 
             assert generated.getGlyphOrder() == variable.getGlyphOrder()
             assert set(generated.getBestCmap() or {}) == set(variable.getBestCmap() or {})
-            assert set(generated.getBestCmap() or {}) == set(vendor_static.getBestCmap() or {})
             for table_tag in ("GSUB", "GPOS"):
                 tags = _layout_feature_tags(generated, table_tag)
                 assert tags == _layout_feature_tags(variable, table_tag)
-                assert tags == _layout_feature_tags(vendor_static, table_tag)
 
             generated_a = generated["glyf"]["A"]
-            static_a = vendor_static["glyf"]["A"]
-            assert (generated_a.xMin, generated_a.xMax) != (static_a.xMin, static_a.xMax)
+            # The master must match the tuned source coordinates, not the CSS endpoints.
+            from fontTools.pens.boundsPen import BoundsPen
+            glyphs = variable.getGlyphSet(location={"wght": expected_wght, "opsz": expected_opsz})
+            pen = BoundsPen(glyphs)
+            glyphs["A"].draw(pen)
+            assert (generated_a.xMin, generated_a.xMax) == pytest.approx(
+                (pen.bounds[0], pen.bounds[2]), abs=1
+            )
         finally:
             generated.close()
             variable.close()
-            vendor_static.close()
 
     @pytest.mark.parametrize("weight_num,weight_name", [(100, "Thin"), (800, "ExtraBold")])
     def test_normal_and_display_edge_instances_use_distinct_opsz(
         self,
-        edge_instance_path,
+        inter_instance_path,
         weight_num,
         weight_name,
     ):
-        normal = TTFont(edge_instance_path("normal", weight_num, weight_name))
-        display = TTFont(edge_instance_path("display", weight_num, weight_name))
+        normal = TTFont(inter_instance_path("normal", weight_num, weight_name))
+        display = TTFont(inter_instance_path("display", weight_num, weight_name))
 
         try:
             assert normal["hmtx"]["H"] != display["hmtx"]["H"]
@@ -344,11 +344,12 @@ class TestInterVariableEdgeInstances:
             normal.close()
             display.close()
 
-    def test_middle_weights_still_use_vendor_static_inter(self, tmp_path):
-        family = FAMILIES["normal"]
-        assert _inter_source_path(family, 400, "Regular", str(tmp_path)) == (
-            _default_inter_static_path(family, "Regular")
-        )
+    def test_regular_uses_inter_variable(self, inter_instance_path):
+        path = inter_instance_path("normal", 400, "Regular")
+        assert path.endswith("Inter-Regular-wght400-opsz14.ttf")
+        with TTFont(path) as font:
+            assert font["OS/2"].usWeightClass == 400
+            assert "fvar" not in font
 
 
 # ---------------------------------------------------------------------------
@@ -966,10 +967,8 @@ class TestPaltSymbolPolicy:
             assert char in PALT_FEATURE_CHARS
             assert char not in PALT_SPACE_ADJUSTMENTS
 
-    def test_ss09_install_preserves_inter_stylistic_sets(self):
-        inter_path = _default_inter_static_path(FAMILIES["normal"], "Regular")
-        if not Path(inter_path).is_file():
-            pytest.skip(f"Inter font not found at {inter_path}")
+    def test_ss09_install_preserves_inter_stylistic_sets(self, inter_instance_path):
+        inter_path = inter_instance_path("normal", 400, "Regular")
         font = TTFont(inter_path)
         before = _layout_feature_tags(font, "GSUB")
         inter_sets = {f"ss{i:02d}" for i in range(1, 9)}
@@ -982,10 +981,8 @@ class TestPaltSymbolPolicy:
         assert inter_sets | {"ss09"} <= after_gsub
         assert "halt" not in after_gpos
 
-    def test_halt_install_reproduces_ss09_adjustments(self):
-        inter_path = _default_inter_static_path(FAMILIES["normal"], "Regular")
-        if not Path(inter_path).is_file():
-            pytest.skip(f"Inter font not found at {inter_path}")
+    def test_halt_install_reproduces_ss09_adjustments(self, inter_instance_path):
+        inter_path = inter_instance_path("normal", 400, "Regular")
         font = TTFont(inter_path)
         adjustments = {"A": (-12, -34), "B": (0, -56)}
 
@@ -1014,10 +1011,8 @@ class TestPaltSymbolPolicy:
             for subtable in lookup.SubTable
         )
 
-    def test_final_ss09_install_also_installs_retargeted_halt(self):
-        inter_path = _default_inter_static_path(FAMILIES["normal"], "Regular")
-        if not Path(inter_path).is_file():
-            pytest.skip(f"Inter font not found at {inter_path}")
+    def test_final_ss09_install_also_installs_retargeted_halt(self, inter_instance_path):
+        inter_path = inter_instance_path("normal", 400, "Regular")
         font = TTFont(inter_path)
 
         _install_final_ss09_features(font, {0x41: (-12, -34)}, {}, {})
@@ -1032,10 +1027,8 @@ class TestPaltSymbolPolicy:
         ) == {"A": (-12, -34)}
         assert "vhal" not in _layout_feature_tags(refreshed, "GPOS")
 
-    def test_final_ss09_install_installs_retargeted_vhal(self):
-        inter_path = _default_inter_static_path(FAMILIES["normal"], "Regular")
-        if not Path(inter_path).is_file():
-            pytest.skip(f"Inter font not found at {inter_path}")
+    def test_final_ss09_install_installs_retargeted_vhal(self, inter_instance_path):
+        inter_path = inter_instance_path("normal", 400, "Regular")
         font = TTFont(inter_path)
 
         _install_final_ss09_features(

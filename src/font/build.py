@@ -20,9 +20,7 @@ Families:
   - Gen Interface JP         : Inter       + proportional Noto, tracking +30 (kana/punct +45, vertical JP +9) at 1000 UPM
   - Gen Interface JP Display : InterDisplay + proportional Noto, tracking +0
 
-Outputs TTF into dist/ttf/. Web delivery (subset WOFF2 chunks served via
-unicode-range) is generated separately by the webfont module from these
-TTF outputs — see src/webfont/.
+The variable builder combines the normal masters from dist/ttf/.
 """
 
 from __future__ import annotations
@@ -118,9 +116,8 @@ def _assert_target_upm(font: TTFont, path: str) -> None:
 # (output_weight, weight_name, noto_wght_axis_value)
 #
 # The third column is the wght-axis location used to instantiate Noto Sans JP.
-# Most Latin sources use Inter's discrete static masters. Thin and ExtraBold
-# are special-cased below to use InterVariable instances at wght=125/775 while
-# keeping public metadata at 100/800. Noto's variable axis is non-linear:
+# Generate all Latin masters from InterVariable for compatible outlines.
+# The two extreme weights are adjusted to 125 and 775. For Noto Sans JP,
 # pulling the axis at 400 yields a CJK weight that visually reads lighter than
 # Inter Regular. The values below were tuned by eye-matching CJK stem density
 # to each Latin master, hence the off-grid numbers (e.g. 465 for Regular,
@@ -269,7 +266,6 @@ FAMILIES = {
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 VENDOR_FONTS = os.path.join(ROOT, "vendor", "fonts")
-INTER_DIR = os.path.join(VENDOR_FONTS, "Inter-4.1", "extras", "ttf")
 INTER_VARIABLE = os.path.join(VENDOR_FONTS, "Inter-4.1", "InterVariable.ttf")
 NOTO_VARIABLE = os.path.join(VENDOR_FONTS, "Noto_Sans_JP", "NotoSansJP-VariableFont_wght.ttf")
 DIST = os.path.join(ROOT, "dist")
@@ -304,11 +300,6 @@ def _axis_value_slug(value: float) -> str:
     if float(value).is_integer():
         return str(int(value))
     return str(value).replace(".", "p")
-
-
-def _default_inter_static_path(family: dict, weight_name: str) -> str:
-    """Return the vendor static Inter path for a family/weight."""
-    return os.path.join(INTER_DIR, f"{family['interPrefix']}-{weight_name}.ttf")
 
 
 def _name_record_value(record, value: str) -> None:
@@ -366,7 +357,7 @@ def _build_inter_variable_instance(
     weight_name: str,
     out_dir: str = INTERMEDIATE,
 ) -> str:
-    """Instantiate InterVariable for the tuned Thin/ExtraBold Latin masters."""
+    """Generate a compatible Latin master at the requested optical size."""
     config = INTER_VARIABLE_EDGE_WEIGHTS.get(weight_name, {"wght": weight_num, "outputWeight": weight_num})
     expected_weight = config["outputWeight"]
     if weight_num != expected_weight:
@@ -399,18 +390,6 @@ def _build_inter_variable_instance(
     finally:
         font.close()
     return out_path
-
-
-def _inter_source_path(
-    family: dict,
-    weight_num: int,
-    weight_name: str,
-    out_dir: str = INTERMEDIATE,
-) -> str:
-    """Return the Inter sub-font source, generating edge instances as needed."""
-    if os.environ.get("GEN_VARIABLE_MASTERS") == "1" or weight_name in INTER_VARIABLE_EDGE_WEIGHTS:
-        return _build_inter_variable_instance(family, weight_num, weight_name, out_dir)
-    return _default_inter_static_path(family, weight_name)
 
 
 def _project_version() -> str:
@@ -1486,7 +1465,7 @@ def build_family(family: dict, weight_num: int, weight_name: str, inst_path: str
     5. **Validate** the saved TTF's glyph order, cmap targets, composite
        components, and layout table compilation.
     """
-    inter_path = _inter_source_path(family, weight_num, weight_name)
+    inter_path = _build_inter_variable_instance(family, weight_num, weight_name)
     if not os.path.isfile(inter_path):
         raise FileNotFoundError(f"Inter font not found: {inter_path}")
     prop_path = _proportional_path(family, weight_name)

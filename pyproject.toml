@@ -1,7 +1,7 @@
 [project]
-name = "gen-interface-jp"
+name = "gen-interface-jp-variable"
 version = "0.8.1"
-description = "Typeface harmonizing Latin and Japanese for digital interfaces."
+description = "Variable Gen Interface JP fonts for desktop and self-hosted web use."
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.11"

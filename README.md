@@ -1,152 +1,97 @@
 # Gen Interface JP Variable
 
-Experimental, unofficial variable edition of [Gen Interface JP](https://github.com/yamatoiizuka/gen-interface-jp). This fork targets the normal family with one weight axis (`wght` 100–800, default 400). The Display family remains static. The upstream npm package and demo site still refer to the original static fonts.
+[Gen Interface JP](https://github.com/yamatoiizuka/gen-interface-jp) をベースにした非公式の可変フォントです。
+欧文に Inter、和文に Noto Sans JP を使用します。標準スタイルのウェイト軸（`wght`）は 100〜800、既定値は 400 です。
 
-[日本語のビルド手順](./README.ja.md) · [Upstream documentation](./docs/ARCHITECTURE.ja.md)
+## Web サイトで使う
 
-## Nix
+[Releases](https://github.com/5h0utat0t2uka/gen-interface-jp-variable/releases) から使いたいバージョンの
+`gen-interface-jp-variable-webfont.zip` を取得します。初回公開前は下記の Nix ビルド手順で同じファイルを生成できます。
 
-The supported systems are Apple Silicon macOS and x86_64 Linux. Commit both `flake.lock` and `uv.lock`. Nix uses Python 3.13 and uv2nix to resolve the existing lock without a project-local virtual environment. The upstream `.python-version` applies when using uv directly.
+Next.js や Astro では、プロジェクトのルートで次のように展開します。
 
 ```sh
-nix develop
+unzip gen-interface-jp-variable-webfont.zip -d public/fonts/gen-interface-jp-variable
+```
+
+共通レイアウトの `<head>` で CSS を読み込みます。サイトをサブパスで公開する場合は、そのパスを先頭に付けてください。
+
+```html
+<link rel="stylesheet" href="/fonts/gen-interface-jp-variable/variable.css" />
+```
+
+```css
+body {
+  font-family: "Gen Interface JP Variable", sans-serif;
+  font-weight: 400;
+}
+
+h1 {
+  font-weight: 650;
+}
+```
+
+`variable.css` が `unicode-range` で文字ごとに読み込む WOFF2 を指定します。
+ウェイト別の CSS は不要です。CSS と `w/` の位置関係を保ち、同梱の著作権表示とライセンスも一緒に配置してください。
+更新時は CSS とフォントをセットで入れ替えてください。
+
+## デスクトップで使う
+
+`gen-interface-jp-variable-ttf.zip` を展開し、`GenInterfaceJPVariable.ttf` をインストールします。
+可変フォントに対応したアプリでウェイトを調整できます。
+
+## Nix でビルドする
+
+Flakes を有効にした Nix を使用します。対象は Apple Silicon Mac（`aarch64-darwin`）と Linux（`x86_64-linux`）です。
+
+```sh
 nix build .#variable -o result-variable
 nix build .#webfont -o result-webfont
-nix flake check
+nix build .#release -o result-release
+nix flake check --no-update-lock-file -L
 ```
 
-The web package contains `variable.css`, relative `w/*.woff2` files and license notices. Keep these together. Use `font-family: "Gen Interface JP Variable", sans-serif` and select a weight with `font-weight`. Retain the OFL notices when redistributing.
+| 出力 | 内容 |
+| --- | --- |
+| `result-variable/` | 可変 TTF、著作権表示、ライセンス |
+| `result-webfont/` | `variable.css`、`w/*.woff2`、著作権表示、ライセンス |
+| `result-release/` | 配布用 ZIP 2 個と `SHA256SUMS` |
 
-Both ends of the axis use the original Inter adjustments. Intermediate Latin masters come from Inter Variable at optical size 14. Their outlines may differ slightly from the upstream static Inter builds. The Japanese masters retain upstream weight mapping, spacing and punctuation adjustments. The build checks glyph order and coverage before interpolation and stops on incompatible outlines. Inspect typography at intermediate weights before production use.
+必要な出力だけビルドできます。`nix build` の既定は Web フォントです。
+別のプロジェクトに直接コピーする場合は、次のパスをコピー先に合わせて変更します。
 
-## Original project
-
-# Gen Interface JP
-
-<p>English | <strong><a href="https://github.com/yamatoiizuka/gen-interface-jp/blob/main/README.ja.md">日本語</a></strong></p>
-
-[![](https://data.jsdelivr.com/v1/package/npm/gen-interface-jp/badge)](https://www.jsdelivr.com/package/npm/gen-interface-jp)
-
-Gen Interface JP is a typeface designed for digital interfaces that aims to harmonize Latin script with Japanese. Blending Inter with Noto Sans JP, it ensures consistent readability across multiple languages.
-
-## Overview
-
-### 2 Families
-
-- **Gen Interface JP**: Body & UI
-- **Gen Interface JP Display**: Headings & display
-
-### 8 Weights
-
-- 100: Thin
-- 200: ExtraLight
-- 300: Light
-- 400: Regular
-- 500: Medium
-- 600: SemiBold
-- 700: Bold
-- 800: ExtraBold
-
-### Web Fonts
-
-In web projects, you can use web fonts simply by loading a stylesheet within the head.  
-With [subsetting similar to Google Fonts](https://developers.googleblog.com/google-fonts-launches-japanese-support/), we achieve faster display than a single bundled font file.
-
-#### Gen Interface JP
-
-```html
-<!-- 
- index.html 
- 100.css ... 800.css
- -->
-<head>
-  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
-  <link
-    rel="stylesheet"
-    href="https://cdn.jsdelivr.net/npm/gen-interface-jp@latest/cdn/400.css"
-  />
-</head>
+```sh
+dest=../my-app/public/fonts/gen-interface-jp-variable
+mkdir -p "$dest"
+cp -R result-webfont/. "$dest/"
 ```
 
-```css
-/* style.css */
-body {
-  font-family: "Gen Interface JP", sans-serif;
-  font-weight: 400; /* 100–800 */
-}
+## CI とリリース
+
+[CI](https://github.com/5h0utat0t2uka/gen-interface-jp-variable/actions/workflows/ci.yml) は
+`main` への push、`main` 宛てのプルリクエスト、手動実行、リリースタグの push で動きます。
+Linux と macOS でテストとビルドを行い、Linux 版の成果物を 7 日間保存します。
+
+公開する際は `pyproject.toml` の `project.version` と `uv.lock` を揃え、変更を `main` に反映します。
+バージョン変更時には `nix develop` に入ってから編集し、`uv lock` でロックファイルを更新します。
+以下はバージョンが `0.8.1` の場合の公開例です。
+
+```sh
+git switch main
+git pull --ff-only
+git tag -a v0.8.1 -m 'Gen Interface JP Variable v0.8.1'
+git push origin refs/tags/v0.8.1
 ```
 
-#### Gen Interface JP Display
+タグが `vX.Y.Z` 形式でバージョンと一致し、対象コミットが `main` の履歴に含まれることを確認します。
+両 OS の検査に合格すると GitHub Release が公開されます。手動実行では公開されません。
+両方の ZIP と `SHA256SUMS` を同じディレクトリにダウンロードした場合、`shasum -a 256 -c SHA256SUMS` で検証できます。
 
-```html
-<!-- 
- index.html 
- display-100.css ... display-800.css
- -->
-<head>
-  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
-  <link
-    rel="stylesheet"
-    href="https://cdn.jsdelivr.net/npm/gen-interface-jp@latest/cdn/display-800.css"
-  />
-</head>
-```
+ビルドの構成、依存関係の更新、Fork 時の設定は [開発ガイド](docs/ARCHITECTURE.md) を参照してください。
 
-```css
-/* style.css */
-h1,
-h2 {
-  font-family: "Gen Interface JP Display", sans-serif;
-  font-weight: 800; /* 100–800 */
-}
-```
+## 出典とライセンス
 
-### CSS List
-
-- `all.css`: All 16 weights
-- `400.css`: Gen Interface JP Regular (400)
-- `display-400.css`: Gen Interface JP Display Regular (400)
-
-Use `cdn/*.css` files when linking directly from jsDelivr. Use plain `.css`
-files after npm install or when self-hosting so they keep relative `./w/...`
-WOFF2 references.
-
-## Repository
-
-```text
-src/
-  font/       # Core font generation
-  webfont/    # Web font CSS + subset WOFF2
-  release/    # GitHub Release / npm packaging
-site/         # Landing page and font preview site
-vendor/
-  fonts/      # Inter and Noto Sans JP source fonts
-  nam-files/  # googlefonts/nam-files data for subsetting
-docs/
-  ARCHITECTURE.md  # Full build pipeline spec
-```
-
-The repository's primary artifact is the font families generated by `src/font/`. `src/webfont/` and `src/release/` are downstream packaging stages. Build outputs go under `dist/` and are not committed.
-
-Build pipeline and internal-spec details are in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
-
-## Quick Start
-
-```bash
-make font     # Generate fonts under dist/ttf/
-make site     # Build the site (site/dist/)
-make serve    # Local dev server for the site
-```
-
-For webfont subsetting, release packaging, tests, npm publishing, and the full command list, see the "Commands" section in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
-
-## License
-
-Source code in this repository is [MIT License](LICENSE); the generated fonts are licensed under [SIL Open Font License 1.1](https://scripts.sil.org/OFL).
-
-Items under `vendor/` follow their bundled licenses.
-
-## References
-
-- [Noto Sans JP](https://github.com/notofonts/noto-cjk)
-- [Inter](https://github.com/rsms/inter)
+- ビルドコードとドキュメントは [MIT License](LICENSE) です。元プロジェクトの作者は Yamato Iizuka 氏です。
+- 生成フォントは SIL Open Font License 1.1 です。再配布時は `NOTICE.txt`、`OFL-Inter.txt`、`OFL-NotoSansJP.txt` を同梱してください。
+- 入力フォントのライセンスは [Inter](vendor/fonts/Inter-4.1/LICENSE.txt) と [Noto Sans JP](vendor/fonts/Noto_Sans_JP/OFL.txt) を参照してください。
+- 日本語の分割定義は [googlefonts/nam-files](https://github.com/googlefonts/nam-files) のデータを使用しています（[Apache License 2.0](vendor/nam-files/LICENSE)）。

@@ -160,7 +160,7 @@ wheels = [
 ]
 
 [[package]]
-name = "gen-interface-jp"
+name = "gen-interface-jp-variable"
 version = "0.8.1"
 source = { virtual = "." }
 dependencies = [
