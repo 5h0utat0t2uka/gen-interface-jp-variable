@@ -26,8 +26,33 @@ shasum -a 256 -c SHA256SUMS
 
 ## Web サイトで使う
 
-Web フォントの ZIP をサイトの公開ディレクトリに展開します。`variable.css` と `w/` は同じ階層に置いてください。
-たとえば、Next.js や Astro で `public/` を使う場合は、プロジェクトのルートに ZIP を置いて次のコマンドを実行します。
+Web フォントの ZIP をプロジェクトのルートに置き、環境に合った手順で読み込みます。
+`variable.css` は相対パスで WOFF2 を参照するため、`w/` と同じ階層に置いてください。
+
+### Next.js（App Router）
+
+ZIP を `src/fonts/` 以下に展開します。著作権表示とライセンスは、サイトから参照できるように `public/licenses/` 以下にもコピーします。
+
+```sh
+mkdir -p src/fonts/gen-interface-jp-variable
+unzip gen-interface-jp-variable-webfont.zip -d src/fonts/gen-interface-jp-variable
+mkdir -p public/licenses/gen-interface-jp-variable
+cp src/fonts/gen-interface-jp-variable/*.txt public/licenses/gen-interface-jp-variable/
+```
+
+[ルートレイアウト](https://nextjs.org/docs/app/getting-started/css#global-css)（例：`src/app/layout.tsx`）の先頭で `variable.css` をインポートします。
+以下は `@/` が `src/` を指す場合の例です。
+
+```tsx
+import "@/fonts/gen-interface-jp-variable/variable.css";
+```
+
+エイリアスを使わない場合は、`src/app/layout.tsx` から `import "../fonts/gen-interface-jp-variable/variable.css";` と指定できます。
+Turbopack の本番ビルドでは、CSS と参照先の WOFF2 にハッシュ付きのファイル名が付くため、`<link>` の追加やフォント用のキャッシュ設定は不要です。
+
+### HTML・Astro（公開ディレクトリから配信する場合）
+
+以下は `public/` がサイトのルートとして配信される場合の例です。
 
 ```sh
 mkdir -p public/fonts/gen-interface-jp-variable
@@ -40,7 +65,9 @@ HTML の `<head>` でスタイルシートを読み込みます。サイトを�
 <link rel="stylesheet" href="/fonts/gen-interface-jp-variable/variable.css" />
 ```
 
-CSS の `font-family` に `"Gen Interface JP Variable"` を指定します。`font-weight` には 650 のような中間の値も使えます。
+### フォントの指定（共通）
+
+サイトの CSS（Next.js では `globals.css` など）で `font-family` に `"Gen Interface JP Variable"` を指定します。`font-weight` には 650 のような中間の値も使えます。
 
 ```css
 body {
