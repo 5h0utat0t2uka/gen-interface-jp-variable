@@ -1,5 +1,31 @@
 # 開発ガイド
 
+## Nix でビルドする
+
+Flakes を有効にした Nix を使用します。対象は Apple Silicon Mac（`aarch64-darwin`）と Linux（`x86_64-linux`）です。
+
+```sh
+nix build .#variable -o result-variable
+nix build .#webfont -o result-webfont
+nix build .#release -o result-release
+nix flake check --no-update-lock-file -L
+```
+
+| 出力 | 内容 |
+| --- | --- |
+| `result-variable/` | 可変 TTF、著作権表示、ライセンス |
+| `result-webfont/` | `variable.css`、`w/*.woff2`、著作権表示、ライセンス |
+| `result-release/` | 配布用 ZIP 2 個と `SHA256SUMS` |
+
+必要な出力だけビルドできます。`nix build` の既定は Web フォントです。
+別のプロジェクトに直接コピーする場合は、次のパスをコピー先に合わせて変更します。
+
+```sh
+dest=../my-app/public/fonts/gen-interface-jp-variable
+mkdir -p "$dest"
+cp -R result-webfont/. "$dest/"
+```
+
 ## ビルドの流れ
 
 1. [flake.nix](../flake.nix) が `flake.lock` の Nix 入力と `uv.lock` の Python パッケージを使い、uv2nix で Python 3.13 の環境を構築します。元フォントと日本語の分割定義は `vendor/` に固定しています。
@@ -35,4 +61,29 @@ GitHub Actions と Nix はそれぞれ 1 グループ、uv はマイナー・パ
 - GitHub の Actions タブでワークフローが無効なら有効にします。
 - Settings → Advanced Security で Dependabot version updates を有効にします。
 - [CI](../.github/workflows/ci.yml) は通常の検査に `contents: read`、タグ公開ジョブだけに `contents: write` を付与します。リリースには GitHub が発行する `GITHUB_TOKEN` を使います。
-- 手動実行で検査結果と `fonts` アーティファクトを確認できます。公開時は [README の手順](../README.md#ci-とリリース) に従ってタグを push します。
+
+## CI とリリース
+
+[CI](../.github/workflows/ci.yml) は `main` への push、`main` 宛てのプルリクエスト、手動実行、リリースタグの push で動作します。
+Linux と macOS でテストとビルドを行い、Linux で作成した配布ファイルを `fonts` アーティファクトとして 7 日間保存します。
+手動実行では成果物の確認まで行えます。
+
+新しいバージョンを公開する手順は次のとおりです。
+
+1. `nix develop` で開発シェルを起動し、`pyproject.toml` の `project.version` を更新します。
+2. `uv lock` で `uv.lock` を更新し、両ファイルの変更を `main` に反映します。
+3. 公開対象のコミットに `vX.Y.Z` 形式のタグを付け、リモートに push します。
+
+以下のコマンドは、最新の `main` からバージョンを読み取って公開用のタグを作成します。
+
+```sh
+git switch main &&
+git pull --ff-only &&
+version=$(sed -n 's/^version = "\(.*\)"$/\1/p' pyproject.toml) &&
+test -n "$version" &&
+git tag -a "v$version" -m "Gen Interface JP Variable v$version" &&
+  git push origin "refs/tags/v$version"
+```
+
+CI はタグと `project.version` が一致し、対象コミットが `main` の履歴に含まれていることを確認します。
+両 OS の検査に合格すると、GitHub Releases に TTF と Web フォントの ZIP、`SHA256SUMS` を公開します。
