@@ -14,11 +14,17 @@ def test_web_groups_are_disjoint_and_preserve_rare_characters():
     assert sum(len(g.codepoints) for g in plan) == len(points)
     assert by_name["latin"] == latin
     for name, text in [
-        ("hiragana-a", "あい"), ("hiragana-na", "なわ"),
-        ("katakana-a", "アイ"), ("katakana-na", "ナワ"),
-        ("punctuation", "。、"), ("interface", "検索設定"), ("calendar", "年月日"),
+        ("kana-punctuation", "あいなわアイナワ。、"),
+        ("interface", "検索設定"), ("calendar", "年月日"),
     ]:
         assert by_name[name] == set(map(ord, text))
+
+
+def test_kana_and_punctuation_share_one_css_range_group():
+    # Cover pairs formerly split between files as well as combining marks.
+    points = set(range(0x3040, 0x3100)) | set(map(ord, "　、。「」『』【】〈〉《》…！？（）［］：；％＆＋／－〜～※，．‧"))
+    group, = build_subset_plan(points)
+    assert set(group.codepoints) == points
 
 
 def test_secondary_split_preserves_frequency_bands_and_avoids_tiny_fragments():

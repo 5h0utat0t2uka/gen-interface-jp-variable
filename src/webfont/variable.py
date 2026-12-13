@@ -48,6 +48,11 @@ def check_subset_cmap(actual, points, supported):
 
 def check(path, out, *, reference=False):
     verify_font(path)
+    if not reference:
+        import uharfbuzz as hb
+        from webfont.metrics import check_metrics
+
+        source = hb.Font(hb.Face(path.read_bytes()))
     with TTFont(path) as font:
         supported = set(font.getBestCmap())
     rules = []
@@ -56,6 +61,8 @@ def check(path, out, *, reference=False):
             axis_check(font)
             if not check_subset_cmap(set(font.getBestCmap()), points, supported):
                 raise ValueError(f"Subset cmap mismatch: {target}")
+            if not reference:
+                check_metrics(source, font, points)
         rules.append(rule)
     if len(list((out / "w").glob("*.woff2"))) != len(rules):
         raise ValueError("Unexpected WOFF2 files in output")
