@@ -7,6 +7,29 @@ from fontTools.feaLib.builder import addOpenTypeFeaturesFromString
 from webfont.metrics import check_metrics
 
 
+def test_latin_kerning_includes_spaces_digits_and_punctuation(synthetic_ttf):
+    font = synthetic_ttf
+    for table in font["cmap"].tables:
+        if table.isUnicode():
+            table.cmap.update({32: "uni2500", 46: "uni3030", 49: "uni3031"})
+    addOpenTypeFeaturesFromString(font, """
+        feature kern {
+            pos uni3030 uni2500 -50;
+            pos uni3031 A -20;
+        } kern;
+    """)
+    data = BytesIO()
+    font.save(data)
+    source = hb.Font(hb.Face(data.getvalue()))
+    points = tuple(map(ord, " .1A"))
+    check_metrics(source, font, points)
+    with pytest.raises(ValueError, match="Latin .* must share one subset"):
+        check_metrics(source, font, points[1:])
+    del font["GPOS"]
+    with pytest.raises(ValueError, match=r"Position mismatch U\+002E U\+0020"):
+        check_metrics(source, font, points)
+
+
 def test_metrics_detect_split_pairs_lost_kerning_and_changed_advances(synthetic_ttf):
     font = synthetic_ttf
     addOpenTypeFeaturesFromString(font, "feature kern { pos uni3042 uni3001 -80; } kern;")

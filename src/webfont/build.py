@@ -9,6 +9,7 @@ import math
 import re
 import sys
 import tempfile
+from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable, NamedTuple
@@ -179,6 +180,21 @@ class SubsetTask(NamedTuple):
     codepoints: tuple[int, ...]
     rebase: bool
     lite: bool = False
+    latin: bool = False
+
+
+def _protected_latin_glyphs(font) -> set[str]:
+    """Keep everything reachable without explicit alternate or width selection."""
+    # Work on the small, already subset font. Let fontTools follow contextual
+    # substitutions, ligatures and composite components, including shared ones.
+    # The copy is only for analysis: all features remain in the shipped font.
+    protected = deepcopy(font)
+    options = subset.Options()
+    options.layout_features = sorted(layout_tags(font) - {"aalt", "fwid", "hwid"})
+    subsetter = subset.Subsetter(options=options)
+    subsetter.populate(unicodes=font.getBestCmap())
+    subsetter.subset(protected)
+    return set(protected.getGlyphOrder())
 
 
 def build_woff2_subset(task: SubsetTask) -> None:
@@ -194,6 +210,10 @@ def build_woff2_subset(task: SubsetTask) -> None:
         if "avar" not in font or font["head"].unitsPerEm != 2048:
             raise ValueError("Expected mapped 2048 UPM font for non-Latin subsets")
         rebase_variations(font)
+    elif task.latin:
+        # Changing ordinary Latin outlines can change hinted widths even when
+        # HVAR and kerning are identical. Keep the desktop axis and those outlines.
+        rebase_variations(font, preserve=_protected_latin_glyphs(font), linearize=False)
     out_path = Path(task.target)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     subset.save_font(font, str(out_path), options)
