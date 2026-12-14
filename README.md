@@ -8,7 +8,8 @@
 
 | 用途 | 最新版のダウンロード | 内容 |
 | --- | --- | --- |
-| Web サイトでのセルフホスティング | [Web フォント（ZIP）](https://github.com/5h0utat0t2uka/gen-interface-jp-variable/releases/latest/download/gen-interface-jp-variable-webfont.zip) | CSS と文字範囲ごとに分割した WOFF2 |
+| 縦書きや任意合字を使う Web サイト | [Web フォント 通常版（ZIP）](https://github.com/5h0utat0t2uka/gen-interface-jp-variable/releases/latest/download/gen-interface-jp-variable-webfont.zip) | CSS と文字範囲ごとに分割した WOFF2 |
+| 横書き専用の Web サイト | [Web フォント Lite 版（Releases）](https://github.com/5h0utat0t2uka/gen-interface-jp-variable/releases) | `gen-interface-jp-variable-webfont-lite.zip`。縦書き機能と任意合字を省略 |
 | デスクトップアプリでの利用 | [デスクトップ用フォント（ZIP）](https://github.com/5h0utat0t2uka/gen-interface-jp-variable/releases/latest/download/gen-interface-jp-variable-ttf.zip) | 可変フォントの TTF ファイル 1 個 |
 
 各 ZIP には著作権表示とライセンスが含まれています。過去のバージョンと各 ZIP のチェックサム（`SHA256SUMS`）は [Releases](https://github.com/5h0utat0t2uka/gen-interface-jp-variable/releases) から取得できます。
@@ -16,7 +17,7 @@
 <details>
 <summary>ダウンロードしたファイルの検証方法</summary>
 
-同じリリースの ZIP 2 個と `SHA256SUMS` を同じディレクトリに保存し、次のコマンドを実行します。
+同じリリースのフォント用 ZIP すべてと `SHA256SUMS` を同じディレクトリに保存し、次のコマンドを実行します。
 
 ```sh
 shasum -a 256 -c SHA256SUMS
@@ -26,7 +27,11 @@ shasum -a 256 -c SHA256SUMS
 
 ## Web サイトで使う
 
-Web フォントの ZIP をプロジェクトのルートに置き、環境に合った手順で読み込みます。
+通常版と Lite 版からどちらか一方を選びます。両版の収録文字、ウェイト範囲、CSS は共通です。
+Lite 版も横書きのカーニングや濁点の合成に対応しています。縦書きや任意合字（`dlig`）を使う場合は通常版を選んでください。
+
+Web フォントの ZIP をプロジェクトのルートに置きます。以下は通常版の例です。
+Lite 版では ZIP 名を `gen-interface-jp-variable-webfont-lite.zip` に読み替えてください。
 `variable.css` は相対パスで WOFF2 を参照するため、`w/` と同じ階層に置いてください。
 
 ### Next.js（App Router）
@@ -100,7 +105,8 @@ Apple Silicon 搭載の Mac と x86_64 Linux で、Nix を使ってフォント�
 
 ```sh
 nix build .#benchmark -o result-benchmark
-cat result-benchmark/benchmark.md
+cat result-benchmark/benchmark.md         # 比較用 → 通常版
+cat result-benchmark/lite/benchmark.md    # 通常版 → Lite 版
 ```
 
 結果は CSS の文字範囲と生成ファイルの実サイズから算出した推定値です。

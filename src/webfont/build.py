@@ -146,6 +146,20 @@ def format_unicode_range(codepoints: Iterable[int]) -> str:
     return ", ".join(parts)
 
 
+# Keep standard ligatures and mark composition. Exclude vertical layout and
+# discretionary ligatures before GSUB closure pulls in their alternate glyphs.
+LITE_FEATURES_TO_DROP = {"dlig", "vert", "vrt2", "vrtr", "vhal", "vpal", "vkrn", "valt", "vkna", "vchw"}
+LITE_TABLES_TO_DROP = {"vhea", "vmtx", "VVAR", "VORG"}
+
+
+def layout_tags(font) -> set[str]:
+    return {
+        record.FeatureTag
+        for tag in ("GSUB", "GPOS") if tag in font
+        for record in font[tag].table.FeatureList.FeatureRecord
+    }
+
+
 def _subset_options() -> subset.Options:
     options = subset.Options()
     options.flavor = "woff2"
@@ -164,12 +178,16 @@ class SubsetTask(NamedTuple):
     target: str
     codepoints: tuple[int, ...]
     rebase: bool
+    lite: bool = False
 
 
 def build_woff2_subset(task: SubsetTask) -> None:
     options = _subset_options()
-    subsetter = subset.Subsetter(options=options)
     font = subset.load_font(task.source, options)
+    if task.lite:
+        options.layout_features = sorted(layout_tags(font) - LITE_FEATURES_TO_DROP)
+        options.drop_tables.extend(sorted(LITE_TABLES_TO_DROP))
+    subsetter = subset.Subsetter(options=options)
     subsetter.populate(unicodes=sorted(set(task.codepoints)))
     subsetter.subset(font)
     if task.rebase:

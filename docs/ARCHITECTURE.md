@@ -7,6 +7,7 @@ Flakes を有効にした Nix を使用します。対象は Apple Silicon Mac�
 ```sh
 nix build .#variable -o result-variable
 nix build .#webfont -o result-webfont
+nix build .#webfont-lite -o result-webfont-lite
 nix build .#release -o result-release
 nix flake check --no-update-lock-file -L
 ```
@@ -15,7 +16,8 @@ nix flake check --no-update-lock-file -L
 | --- | --- |
 | `result-variable/` | 可変 TTF、著作権表示、ライセンス |
 | `result-webfont/` | `variable.css`、`w/*.woff2`、著作権表示、ライセンス |
-| `result-release/` | 配布用 ZIP 2 個と `SHA256SUMS` |
+| `result-webfont-lite/` | 横書き専用の Lite 版。通常版と同じファイル構成 |
+| `result-release/` | 配布用 ZIP 3 個と `SHA256SUMS` |
 
 必要な出力だけビルドできます。`nix build` の既定は Web フォントです。
 別のプロジェクトに直接コピーする場合は、次のパスをコピー先に合わせて変更します。
@@ -32,7 +34,7 @@ cp -R result-webfont/. "$dest/"
 2. [font.build](../src/font/build.py) が Inter Variable と Noto Sans JP から 100 刻みで 8 個の中間マスターを作ります。これらはビルド中だけ使用します。
 3. [variable.build](../src/variable/build.py) が各マスターのグリフ順と文字マップを照合し、マーク位置の並びを揃えてから fontTools varLib で 1 個の可変 TTF を生成します。
 4. [webfont.strategy](../src/webfont/strategy.py) が文字をグループに分け、[webfont.variable](../src/webfont/variable.py) が可変 WOFF2 と `variable.css` を生成します。
-5. [package_release.py](../scripts/package_release.py) が配布ファイルを選別し、ZIP 内の順序・時刻・パーミッションを固定して、2 個の ZIP と SHA-256 の一覧を生成します。
+5. [package_release.py](../scripts/package_release.py) が配布ファイルを選別し、ZIP 内の順序・時刻・パーミッションを固定して、3 個の ZIP と SHA-256 の一覧を生成します。
 
 ## Web フォントの分割
 
@@ -56,7 +58,7 @@ fontTools が右から左に書く言語のために保持する鏡像文字は�
 
 ## Web フォントの補間データ
 
-[補間データの変換](../src/webfont/variations.py) は、既定の Web フォントを分割した後、WOFF2 に圧縮する直前に行います。
+[補間データの変換](../src/webfont/variations.py) は、通常版・Lite 版ともに文字を分割した後、WOFF2 に圧縮する直前に行います。
 英数字・円記号などを収録する `latin` グループは、ブラウザで文字列の幅が変わることを避けるため変換しません。
 デスクトップ用 TTF と比較用の `webfont-reference` も従来の補間データを使います。
 
@@ -66,17 +68,32 @@ fontTools が右から左に書く言語のために保持する鏡像文字は�
 
 変換対象は、8 マスターに対応する 7 組の差分を持ち、補間の適用範囲が想定どおりの単純グリフです。
 複合グリフ自体や、差分が省略されているグリフは対象外です。
-丸めにより画素単位の描画結果には差が生じることがあります。かな・約物は同じファイルに保持し、任意の合字（`dlig`）や縦書き用の字形（`vert`・`vrt2`）も残します。
+丸めにより画素単位の描画結果には差が生じることがあります。かな・約物は両版で同じグループにまとめます。
+
+## Web フォントの Lite 版
+
+通常版は任意合字（`dlig`）と縦書き用の字形（`vert`・`vrt2`）を保持します。
+Lite 版は全サブセットで、[分割処理](../src/webfont/build.py) が置換先のグリフを集める前に、任意合字と縦書き専用の機能を除外します。
+縦書き用のメトリクス（`vhea`・`vmtx`・`VVAR`・`VORG`）も省きます。縦書きの表示には通常版を使用してください。
+
+`python -m variable.build` の `web` と `check` では、Lite 版には `--lite` を指定します。`--reference` とは併用できません。
+両版の `variable.css` と WOFF2 の相対パスが一致することを ZIP 作成時に検査します。
 
 ## ベンチマーク
 
 ```sh
 nix build .#benchmark -o result-benchmark
 cat result-benchmark/benchmark.md
+cat result-benchmark/lite/benchmark.md
 ```
 
 同じ TTF と依存関係を使って比較用と配布用の Web フォントをビルドし、[サンプル文面](../benchmarks/samples.json) ごとに比較します。
-[ベンチマーク](../benchmarks/benchmark.py) は生成された CSS と WOFF2 を読み、次の値を算出します。既定の比較には分割方法と補間データの両方の違いが含まれます。
+[ベンチマーク](../benchmarks/benchmark.py) は生成された CSS と WOFF2 を読み、次の値を算出します。出力先ごとに次の 2 組を比較します。
+
+- ルートでは `webfont-reference` と通常版を比較します。分割方法と補間データの両方の違いが含まれます。
+- `lite/` では通常版と Lite 版を比較します。どちらも同じ文字分割と補間データの最適化を使います。
+
+どちらの比較も次の条件で計算します。
 
 - **全体**　収録コードポイント数、WOFF2 の数・合計容量・最大容量、CSS の圧縮前後の容量。
 - **文面ごと**　キャッシュが空のときに文字範囲が一致する WOFF2 を各 1 回計上し、CSS の Brotli 圧縮サイズ（品質 5）を 1 回加算します。WOFF2 件数に CSS は含みません。
@@ -116,11 +133,12 @@ nix develop -c python benchmarks/benchmark.py \
 | `lock` | オフラインで `uv lock --check` を実行 |
 | `tests` | pytest で生成処理と文字の分割を検査 |
 | `fonts` | 可変 TTF の欧文・かな・漢字の変化量、各 WOFF2 の軸・文字マップ・送り幅、かなと約物の字間、CSS の一致を確認 |
+| `fonts-lite` | Lite 版の軸・文字マップ・横送り・字間と、除外対象の機能やテーブルが残っていないことを確認 |
 | `release` | WOFF2 の連番と参照先、アーカイブの構成と CRC を確認 |
 
 [組版の検査](../src/webfont/metrics.py) では、配布用 WOFF2 と分割前の可変 TTF を 100〜800 の 8 ウェイトと中間の 450 で比較します。
-全収録文字の縦横の送り幅に加えて、かな・約物グループ内の全 2 文字の組み合わせを HarfBuzz で横組みし、各グリフの送り幅と位置を照合します。
-`kern` を有効にし、標準設定、`ss09` 併用、`halt` 併用の 3 通りを検査します。また、`dlig` を有効にした「キロメートル」と「アパート」の組版も比較します。比較用の `webfont-reference` はこの検査の対象外です。
+全収録文字の横方向の送り幅（通常版は縦方向も）に加えて、かな・約物グループ内の全 2 文字の組み合わせを HarfBuzz で横組みし、各グリフの送り幅と位置を照合します。
+`kern` を有効にし、標準設定、`ss09` 併用、`halt` 併用の 3 通りを検査します。「キロメートル」と「アパート」では、`dlig` を要求した場合に通常版では合字が使われ、Lite 版では合字を無効にした TTF と同じ組版になることを照合します。比較用の `webfont-reference` はこの検査の対象外です。
 
 テストだけを実行する場合は `nix develop -c python -m pytest -q` を使います。
 `nix flake check --all-systems --no-build` では両 OS の定義を評価できます。各 OS の実ビルドは CI で実行します。
@@ -164,4 +182,9 @@ git tag -a "v$version" -m "Gen Interface JP Variable v$version" &&
 ```
 
 CI はタグと `project.version` が一致し、対象コミットが `main` の履歴に含まれていることを確認します。
-両 OS の検査に合格すると、GitHub Releases に TTF と Web フォントの ZIP、`SHA256SUMS` を公開します。
+両 OS の検査に合格すると、GitHub Releases に以下の 4 ファイルを公開します。
+
+- `gen-interface-jp-variable-ttf.zip`
+- `gen-interface-jp-variable-webfont.zip`
+- `gen-interface-jp-variable-webfont-lite.zip`
+- `SHA256SUMS`

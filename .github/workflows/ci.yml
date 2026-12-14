@@ -54,8 +54,11 @@ jobs:
         run: |
           nix build .#benchmark --no-update-lock-file -o result-benchmark
           mkdir -p dist/benchmark
-          cp result-benchmark/* dist/benchmark/
+          cp -R result-benchmark/. dist/benchmark/
+          echo '### Reference → Standard' >> "$GITHUB_STEP_SUMMARY"
           cat dist/benchmark/benchmark.md >> "$GITHUB_STEP_SUMMARY"
+          echo '### Standard → Lite' >> "$GITHUB_STEP_SUMMARY"
+          cat dist/benchmark/lite/benchmark.md >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: runner.os == 'Linux'
@@ -104,4 +107,5 @@ jobs:
           gh release create "$GITHUB_REF_NAME" \
             --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes \
             --title "Gen Interface JP Variable $GITHUB_REF_NAME" \
-            gen-interface-jp-variable-ttf.zip gen-interface-jp-variable-webfont.zip SHA256SUMS
+            gen-interface-jp-variable-ttf.zip gen-interface-jp-variable-webfont.zip \
+            gen-interface-jp-variable-webfont-lite.zip SHA256SUMS

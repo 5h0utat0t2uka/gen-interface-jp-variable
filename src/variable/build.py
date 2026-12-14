@@ -130,16 +130,18 @@ if __name__ == "__main__":
     parser.add_argument("--input", type=Path, default=ROOT / "dist/variable")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--jobs", type=int, default=2)
-    parser.add_argument("--reference", action="store_true", help="Use the original Google-based split for comparison")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--lite", action="store_true", help="Omit vertical layout and discretionary ligatures")
+    mode.add_argument("--reference", action="store_true", help="Use the original Google-based split for comparison")
     args = parser.parse_args()
     if args.action == "font":
-        if args.reference:
-            parser.error("--reference applies only to web and check")
+        if args.reference or args.lite:
+            parser.error("--reference and --lite apply only to web and check")
         build_font(args.output)
     else:
         from webfont.variable import build_web, check
 
         if args.action == "web":
-            build_web(args.input / FILE, args.output, args.jobs, reference=args.reference)
+            build_web(args.input / FILE, args.output, args.jobs, reference=args.reference, lite=args.lite)
         else:
-            check(args.input / FILE, args.output, reference=args.reference)
+            check(args.input / FILE, args.output, reference=args.reference, lite=args.lite)

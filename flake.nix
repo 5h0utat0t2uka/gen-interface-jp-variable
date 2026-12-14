@@ -54,7 +54,7 @@
               root = ./.;
               fileset = lib.fileset.unions (
                 if name == "variable" then fontFiles
-                else webFiles ++ lib.optionals (name == "tests") [ ./tests ./benchmarks ]
+                else webFiles ++ lib.optionals (name == "tests") [ ./tests ./benchmarks ./scripts/package_release.py ]
               );
             };
             nativeBuildInputs = [ env ];
@@ -75,6 +75,9 @@
           webfont = build "webfont" ''
             python -m variable.build web --input ${variable} --output "$out" --jobs "$jobs"
           '';
+          webfont-lite = build "webfont-lite" ''
+            python -m variable.build web --lite --input ${variable} --output "$out" --jobs "$jobs"
+          '';
           reference = build "webfont-reference" ''
             python -m variable.build web --reference --input ${variable} --output "$out" --jobs "$jobs"
             python -m variable.build check --reference --input ${variable} --output "$out"
@@ -83,13 +86,16 @@
             ${env}/bin/python ${./benchmarks/benchmark.py} \
               --reference ${reference} --webfont ${webfont} \
               --samples ${./benchmarks/samples.json} --output "$out"
+            ${env}/bin/python ${./benchmarks/benchmark.py} \
+              --reference ${webfont} --webfont ${webfont-lite} \
+              --samples ${./benchmarks/samples.json} --output "$out/lite"
           '';
           release = pkgs.runCommand "gen-interface-jp-variable-release" { } ''
-            ${pkgs.python313}/bin/python ${./scripts/package_release.py} ${variable} ${webfont} "$out"
+            ${pkgs.python313}/bin/python ${./scripts/package_release.py} ${variable} ${webfont} ${webfont-lite} "$out"
           '';
         in {
           packages = {
-            inherit variable webfont release benchmark;
+            inherit variable webfont webfont-lite release benchmark;
             webfont-reference = reference;
             default = webfont;
           };
@@ -104,6 +110,10 @@
             '';
             tests = build "tests" ''
               python -m pytest -q
+              touch "$out"
+            '';
+            fonts-lite = build "verify-lite" ''
+              python -m variable.build check --lite --input ${variable} --output ${webfont-lite}
               touch "$out"
             '';
             fonts = build "verify" ''

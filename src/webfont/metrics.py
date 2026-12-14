@@ -23,7 +23,7 @@ def _positions(font, text, features):
     return [(p.x_advance, p.x_offset, p.y_offset) for p in buffer.glyph_positions]
 
 
-def check_metrics(source, subset, points):
+def check_metrics(source, subset, points, *, lite=False):
     """Compare the CSS-assigned characters, ignoring any extra BiDi mirrors."""
     data = BytesIO()
     # HarfBuzz needs the decompressed SFNT.
@@ -48,14 +48,14 @@ def check_metrics(source, subset, points):
             actual = web.get_glyph_h_advance(web_gid)
             if actual != expected:
                 raise ValueError(f"Advance mismatch U+{cp:04X} at {weight}: {expected} != {actual}")
-            if source.get_glyph_v_advance(src_gid) != web.get_glyph_v_advance(web_gid):
+            if not lite and source.get_glyph_v_advance(src_gid) != web.get_glyph_v_advance(web_gid):
                 raise ValueError(f"Vertical advance mismatch U+{cp:04X} at {weight}")
 
         # A discretionary ligature can span more than two characters.
         for text in ("キロメートル", "アパート"):
             if all(ord(c) in kana for c in text):
-                features = {"dlig": True}
-                if _positions(source, text, features) != _positions(web, text, features):
+                expected = _positions(source, text, {"dlig": not lite})
+                if expected != _positions(web, text, {"dlig": True}):
                     raise ValueError(f"Ligature mismatch for {text} at {weight}")
 
         for left, right in product(kana, repeat=2):

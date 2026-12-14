@@ -22,21 +22,21 @@ def plan(path, *, reference=False):
     return groups
 
 
-def entries(path, out, *, reference=False):
+def entries(path, out, *, reference=False, lite=False):
     for i, group in enumerate(plan(path, reference=reference)):
         url = f"w/{i:03}.woff2"
         ranges = web.format_unicode_range(group.codepoints).replace(", ", ",")
         css = (f'@font-face{{font-family:"{FAMILY}";font-style:normal;font-weight:100 800;'
                f'font-display:swap;src:url("./{url}") format("woff2");unicode-range:{ranges};}}\n')
-        # Keep the reference build and the Latin subset byte-for-byte stable.
+        # Do not rebase the reference build or the Latin subset.
         rebase = not reference and group.name != "latin"
-        yield web.SubsetTask(str(path), str(out / url), group.codepoints, rebase), css
+        yield web.SubsetTask(str(path), str(out / url), group.codepoints, rebase, lite), css
 
 
-def build_web(path, out, jobs, *, reference=False):
+def build_web(path, out, jobs, *, reference=False, lite=False):
     path, out = path.resolve(), out.resolve()
     licenses(out)
-    tasks, rules = zip(*entries(path, out, reference=reference))
+    tasks, rules = zip(*entries(path, out, reference=reference, lite=lite))
     web._run_subset_tasks(list(tasks), jobs, out)
     (out / "variable.css").write_text("".join(rules), encoding="utf-8")
 
@@ -49,7 +49,7 @@ def check_subset_cmap(actual, points, supported):
     return expected <= actual <= expected | mirrors
 
 
-def check(path, out, *, reference=False):
+def check(path, out, *, reference=False, lite=False):
     verify_font(path)
     if not reference:
         import uharfbuzz as hb
@@ -59,14 +59,20 @@ def check(path, out, *, reference=False):
     with TTFont(path) as font:
         supported = set(font.getBestCmap())
     rules = []
-    for task, rule in entries(path, out, reference=reference):
+    for task, rule in entries(path, out, reference=reference, lite=lite):
         target, points = task.target, task.codepoints
         with TTFont(target) as font:
             axis_check(font)
             if not check_subset_cmap(set(font.getBestCmap()), points, supported):
                 raise ValueError(f"Subset cmap mismatch: {target}")
             if not reference:
-                check_metrics(source, font, points)
+                if lite:
+                    unexpected = (web.layout_tags(font) & web.LITE_FEATURES_TO_DROP) | (
+                        set(font.keys()) & web.LITE_TABLES_TO_DROP
+                    )
+                    if unexpected:
+                        raise ValueError(f"Unexpected Lite features in {target}: {sorted(unexpected)}")
+                check_metrics(source, font, points, lite=lite)
         rules.append(rule)
     if len(list((out / "w").glob("*.woff2"))) != len(rules):
         raise ValueError("Unexpected WOFF2 files in output")
