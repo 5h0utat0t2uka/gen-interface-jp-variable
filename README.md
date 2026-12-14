@@ -9,7 +9,7 @@
 | 用途 | 最新版のダウンロード | 内容 |
 | --- | --- | --- |
 | 縦書きや任意合字を使う Web サイト | [Web フォント 通常版（ZIP）](https://github.com/5h0utat0t2uka/gen-interface-jp-variable/releases/latest/download/gen-interface-jp-variable-webfont.zip) | CSS と文字範囲ごとに分割した WOFF2 |
-| 横書き専用の Web サイト | [Web フォント Lite 版（Releases）](https://github.com/5h0utat0t2uka/gen-interface-jp-variable/releases) | `gen-interface-jp-variable-webfont-lite.zip`。縦書き機能と任意合字を省略 |
+| 横書き専用の Web サイト | [Web フォント Lite 版（ZIP）](https://github.com/5h0utat0t2uka/gen-interface-jp-variable/releases/latest/download/gen-interface-jp-variable-webfont-lite.zip) | `gen-interface-jp-variable-webfont-lite.zip`。縦書き機能と任意合字を省略 |
 | デスクトップアプリでの利用 | [デスクトップ用フォント（ZIP）](https://github.com/5h0utat0t2uka/gen-interface-jp-variable/releases/latest/download/gen-interface-jp-variable-ttf.zip) | 可変フォントの TTF ファイル 1 個 |
 
 各 ZIP には著作権表示とライセンスが含まれています。過去のバージョンと各 ZIP のチェックサム（`SHA256SUMS`）は [Releases](https://github.com/5h0utat0t2uka/gen-interface-jp-variable/releases) から取得できます。
