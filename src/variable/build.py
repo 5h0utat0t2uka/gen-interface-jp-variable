@@ -32,11 +32,19 @@ def licenses(out):
     )
 
 
-def designspace():
+def designspace(*, mapped=False):
     space = DesignSpaceDocument()
-    space.addAxisDescriptor(name="Weight", tag="wght", minimum=100, default=400, maximum=800)
+    axis = space.addAxisDescriptor(name="Weight", tag="wght", minimum=100, default=400, maximum=800)
+    if mapped:
+        # Noto's fvar + avar define design coordinates. Keep the public weights
+        # and sample the map only at the eight masters, including Regular.
+        with TTFont(base.NOTO_VARIABLE) as noto:
+            axis.map = [
+                (weight, noto.normalizeLocation({"wght": value})["wght"])
+                for weight, _, value in base.WEIGHTS
+            ]
     for weight, style, _ in base.WEIGHTS:
-        location = {"Weight": weight}
+        location = {"Weight": axis.map_forward(weight)}
         path = base._final_ttf_path(base.FAMILIES["normal"], style)
         space.addSourceDescriptor(name=style, path=path, location=location)
         space.addInstanceDescriptor(familyName=FAMILY, styleName=style, location=location)
@@ -74,8 +82,8 @@ def normalize_marks(font):
                 setattr(table, array, records)
 
 
-def build_font(out):
-    space = designspace()
+def build_font(out, *, mapped=False):
+    space = designspace(mapped=mapped)
     fonts = varLib.load_masters(space)
     reference = space.findDefault().font
     for src, font in zip(space.sources, fonts):
@@ -131,17 +139,30 @@ if __name__ == "__main__":
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--jobs", type=int, default=2)
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--mapped", action="store_true", help="Build the intermediate TTF with Noto weight mapping")
+    parser.add_argument("--mapped-input", type=Path, help="Intermediate TTF directory for non-Latin web subsets")
     mode.add_argument("--lite", action="store_true", help="Omit vertical layout and discretionary ligatures")
     mode.add_argument("--reference", action="store_true", help="Use the original Google-based split for comparison")
     args = parser.parse_args()
     if args.action == "font":
         if args.reference or args.lite:
             parser.error("--reference and --lite apply only to web and check")
-        build_font(args.output)
+        if args.mapped_input:
+            parser.error("--mapped-input applies only to web and check")
+        build_font(args.output, mapped=args.mapped)
     else:
         from webfont.variable import build_web, check
 
+        if args.mapped:
+            parser.error("--mapped applies only to font")
+        if args.reference and args.mapped_input:
+            parser.error("--reference uses only the desktop font")
+        if not args.reference and not args.mapped_input:
+            parser.error("provide --mapped-input for non-Latin web subsets")
+        mapped_path = args.mapped_input / FILE if args.mapped_input else None
         if args.action == "web":
-            build_web(args.input / FILE, args.output, args.jobs, reference=args.reference, lite=args.lite)
+            build_web(args.input / FILE, args.output, args.jobs, mapped_path=mapped_path,
+                      reference=args.reference, lite=args.lite)
         else:
-            check(args.input / FILE, args.output, reference=args.reference, lite=args.lite)
+            check(args.input / FILE, args.output, mapped_path=mapped_path,
+                  reference=args.reference, lite=args.lite)

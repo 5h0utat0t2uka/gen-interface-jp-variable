@@ -41,8 +41,8 @@ def test_lite_and_standard_share_css_but_not_feature_selection(monkeypatch, tmp_
     monkeypatch.setattr(variable, "plan", lambda *args, **kwargs: variable.build_subset_plan(
         set(map(ord, "A日あ。"))
     ))
-    standard = list(entries("test.ttf", tmp_path))
-    lite = list(entries("test.ttf", tmp_path, lite=True))
+    standard = list(entries("test.ttf", tmp_path, mapped_path="mapped.ttf"))
+    lite = list(entries("test.ttf", tmp_path, mapped_path="mapped.ttf", lite=True))
     assert standard
     for (a, css), (b, lite_css) in zip(standard, lite, strict=True):
         assert not a.lite and b == a._replace(lite=True)

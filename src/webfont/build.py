@@ -191,6 +191,8 @@ def build_woff2_subset(task: SubsetTask) -> None:
     subsetter.populate(unicodes=sorted(set(task.codepoints)))
     subsetter.subset(font)
     if task.rebase:
+        if "avar" not in font or font["head"].unitsPerEm != 2048:
+            raise ValueError("Expected mapped 2048 UPM font for non-Latin subsets")
         rebase_variations(font)
     out_path = Path(task.target)
     out_path.parent.mkdir(parents=True, exist_ok=True)

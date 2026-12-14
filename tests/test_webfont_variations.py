@@ -82,3 +82,34 @@ def test_motion_with_zero_endpoints_keeps_only_nonzero_corrections():
     result, = _rebase(layers)
     assert result.axes == layers[0].axes
     assert result.coordinates == layers[0].coordinates
+
+
+def test_linearize_both_sides_at_limit_and_keep_phantom_motion():
+    layers = _layers()
+    for layer in layers:
+        layer.coordinates[:3] = [(0, 0)] * 3
+    # The second tent contributes 14, added to 15 * (2/3) for an exact 24.
+    for layer, value in zip(layers[3:], (15, 14, 24, 48), strict=True):
+        layer.coordinates[0] = (value, -value)
+    layers[0].coordinates[2] = (-3, 3)
+    result = _rebase(layers)
+    assert len(result) == 8  # seven phantom-only tuples and one ramp
+    assert all(v.coordinates[:3] == [None] * 3 for v in result[:-1])
+    for t in [i / 64 for i in range(-64, 65)] + [v.axes["wght"][1] for v in layers]:
+        before, after = _delta(layers, t), _delta(result, t)
+        assert after[:6] == pytest.approx([48 * max(t, 0), -48 * max(t, 0), 0, 0, 0, 0])
+        assert after[:6] == pytest.approx(before[:6], abs=3 + 1e-10, rel=0)
+        assert after[6:] == pytest.approx(before[6:], abs=1e-10, rel=0)
+
+
+def test_cumulative_error_above_limit_keeps_corrections_on_both_sides():
+    layers = _layers()
+    for layer in layers:
+        layer.coordinates = [(0, 0)] * 7
+    layers[0].coordinates[0] = (1, 0)
+    # 2 + 2 * (1 - .5) / (1 - .25) > 3, even though each delta is only 2.
+    layers[3].coordinates[1] = layers[4].coordinates[1] = (0, -2)
+    result = _rebase(layers)
+    for v in layers:
+        peak = v.axes["wght"][1]
+        assert _delta(result, peak) == pytest.approx(_delta(layers, peak))

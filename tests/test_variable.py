@@ -27,10 +27,11 @@ def test_variable_css(monkeypatch, tmp_path):
         {ord(c) for c in "Aか日"}
     ))
     covered = set()
-    for task, rule in webfont.entries("font.ttf", tmp_path):
+    for task, rule in webfont.entries("font.ttf", tmp_path, mapped_path="mapped.ttf"):
         points = task.codepoints
         assert task.target.endswith(".woff2")
         assert task.rebase == (ord("A") not in points)
+        assert task.source == ("mapped.ttf" if task.rebase else "font.ttf")
         assert "font-weight:100 800;" in rule
         assert "unicode-range:U+" in rule
         assert not covered.intersection(points)
@@ -71,3 +72,20 @@ def test_reference_keeps_original_variations(monkeypatch, tmp_path):
     ])
     (task, _), = webfont.entries("font.ttf", tmp_path, reference=True)
     assert not task.rebase
+    assert task.source == "font.ttf"
+
+
+def test_mapped_axis_preserves_css_weights_and_tracks_noto_design_coordinates():
+    space = build.designspace(mapped=True)
+    axis, = space.axes
+    assert (axis.minimum, axis.default, axis.maximum) == (100, 400, 800)
+    assert space.findDefault().name == "Regular"
+    assert len(axis.map) == 8
+    for (weight, _, _), source, instance in zip(base.WEIGHTS, space.sources, space.instances, strict=True):
+        assert source.location == instance.location == {"Weight": axis.map_forward(weight)}
+        assert axis.map_backward(source.location["Weight"]) == weight
+    # The vendored Noto axis starts at 100. Its avar changes the normalized
+    # coordinate of 465 (Regular) from 0.45625 to just over 0.5.
+    assert axis.map_forward(100) == 0
+    assert axis.map_forward(400) == 0.5005035400390625
+    assert axis.map_forward(800) == 1

@@ -1,4 +1,4 @@
-"""Check advances and Japanese pair positioning against the unsplit variable TTF."""
+"""Check advances and Japanese pair positioning against the unsplit variable TTFs."""
 
 from io import BytesIO
 from itertools import product
@@ -8,8 +8,9 @@ import uharfbuzz as hb
 from font.build import WEIGHTS
 from webfont.strategy import KANA_PUNCTUATION
 
-# Include an interpolated instance in addition to all eight masters.
-_WEIGHTS = [weight for weight, _, _ in WEIGHTS] + [450]
+# Check intermediate weights on both sides of the default, including the
+# Latin hinting regression case at 675.
+_WEIGHTS = [weight for weight, _, _ in WEIGHTS] + [175, 450, 675]
 _FEATURES = ({"kern": True}, {"kern": True, "ss09": True}, {"kern": True, "halt": True})
 
 
@@ -23,7 +24,7 @@ def _positions(font, text, features):
     return [(p.x_advance, p.x_offset, p.y_offset) for p in buffer.glyph_positions]
 
 
-def check_metrics(source, subset, points, *, lite=False):
+def check_metrics(source, subset, points, *, lite=False, desktop=None):
     """Compare the CSS-assigned characters, ignoring any extra BiDi mirrors."""
     data = BytesIO()
     # HarfBuzz needs the decompressed SFNT.
@@ -41,6 +42,8 @@ def check_metrics(source, subset, points, *, lite=False):
     for weight in _WEIGHTS:
         source.set_variations({"wght": weight})
         web.set_variations({"wght": weight})
+        if desktop is not None:
+            desktop.set_variations({"wght": weight})
         for cp in points:
             src_gid = source.get_nominal_glyph(cp)
             web_gid = web.get_nominal_glyph(cp)
@@ -48,8 +51,23 @@ def check_metrics(source, subset, points, *, lite=False):
             actual = web.get_glyph_h_advance(web_gid)
             if actual != expected:
                 raise ValueError(f"Advance mismatch U+{cp:04X} at {weight}: {expected} != {actual}")
+            # Subsetting must be exact against its own source. The change of
+            # design coordinates can move integer rounding by one font unit.
+            if desktop is not None:
+                gid = desktop.get_nominal_glyph(cp)
+                if abs(desktop.get_glyph_h_advance(gid) - actual) > 1:
+                    raise ValueError(f"Desktop advance mismatch U+{cp:04X} at {weight}")
+                if not lite and desktop.get_glyph_v_advance(gid) != web.get_glyph_v_advance(web_gid):
+                    raise ValueError(f"Desktop vertical advance mismatch U+{cp:04X} at {weight}")
             if not lite and source.get_glyph_v_advance(src_gid) != web.get_glyph_v_advance(web_gid):
                 raise ValueError(f"Vertical advance mismatch U+{cp:04X} at {weight}")
+
+        # Guard Latin pair adjustments as well as individual advances.
+        for text in ("AVATAR To", "0123456789 50% OFF"):
+            if all(ord(c) in points for c in text):
+                features = {"kern": True}
+                if _positions(source, text, features) != _positions(web, text, features):
+                    raise ValueError(f"Latin position mismatch for {text} at {weight}")
 
         # A discretionary ligature can span more than two characters.
         for text in ("キロメートル", "アパート"):
