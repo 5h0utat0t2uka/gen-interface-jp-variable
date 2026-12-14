@@ -1,5 +1,6 @@
 from variable import build
 from webfont import variable as webfont
+from webfont.build import WebFontSubset
 from font import build as base
 
 
@@ -26,8 +27,10 @@ def test_variable_css(monkeypatch, tmp_path):
         {ord(c) for c in "Aか日"}
     ))
     covered = set()
-    for (_, target, points), rule in webfont.entries("font.ttf", tmp_path):
-        assert target.endswith(".woff2")
+    for task, rule in webfont.entries("font.ttf", tmp_path):
+        points = task.codepoints
+        assert task.target.endswith(".woff2")
+        assert task.rebase == (ord("A") not in points)
         assert "font-weight:100 800;" in rule
         assert "unicode-range:U+" in rule
         assert not covered.intersection(points)
@@ -60,3 +63,11 @@ def test_subset_cmap_allows_only_supported_bidi_mirrors():
     assert not webfont.check_subset_cmap({greater}, (less,), all_points)
     assert not webfont.check_subset_cmap({less, other}, (less,), all_points)
     assert not webfont.check_subset_cmap({less, greater}, (less,), {less})
+
+
+def test_reference_keeps_original_variations(monkeypatch, tmp_path):
+    monkeypatch.setattr(webfont, "plan", lambda path, **kwargs: [
+        WebFontSubset("google-japanese-001", (ord("か"),), "reference")
+    ])
+    (task, _), = webfont.entries("font.ttf", tmp_path, reference=True)
+    assert not task.rebase

@@ -42,10 +42,21 @@ def check_metrics(source, subset, points):
         source.set_variations({"wght": weight})
         web.set_variations({"wght": weight})
         for cp in points:
-            expected = source.get_glyph_h_advance(source.get_nominal_glyph(cp))
-            actual = web.get_glyph_h_advance(web.get_nominal_glyph(cp))
+            src_gid = source.get_nominal_glyph(cp)
+            web_gid = web.get_nominal_glyph(cp)
+            expected = source.get_glyph_h_advance(src_gid)
+            actual = web.get_glyph_h_advance(web_gid)
             if actual != expected:
                 raise ValueError(f"Advance mismatch U+{cp:04X} at {weight}: {expected} != {actual}")
+            if source.get_glyph_v_advance(src_gid) != web.get_glyph_v_advance(web_gid):
+                raise ValueError(f"Vertical advance mismatch U+{cp:04X} at {weight}")
+
+        # A discretionary ligature can span more than two characters.
+        for text in ("キロメートル", "アパート"):
+            if all(ord(c) in kana for c in text):
+                features = {"dlig": True}
+                if _positions(source, text, features) != _positions(web, text, features):
+                    raise ValueError(f"Ligature mismatch for {text} at {weight}")
 
         for left, right in product(kana, repeat=2):
             text = chr(left) + chr(right)

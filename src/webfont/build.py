@@ -11,10 +11,11 @@ import sys
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterable
+from typing import Iterable, NamedTuple
 
 from fontTools import subset
 from parallel import deferred_signals, run_parallel
+from webfont.variations import rebase_variations
 
 logging.getLogger("fontTools.ttLib.tables.otTables").setLevel(logging.ERROR)
 
@@ -158,24 +159,31 @@ def _subset_options() -> subset.Options:
     return options
 
 
-def build_woff2_subset(src_ttf: Path, out_path: Path, codepoints: Iterable[int]) -> None:
+class SubsetTask(NamedTuple):
+    source: str
+    target: str
+    codepoints: tuple[int, ...]
+    rebase: bool
+
+
+def build_woff2_subset(task: SubsetTask) -> None:
     options = _subset_options()
     subsetter = subset.Subsetter(options=options)
-    font = subset.load_font(str(src_ttf), options)
-    subsetter.populate(unicodes=sorted(set(codepoints)))
+    font = subset.load_font(task.source, options)
+    subsetter.populate(unicodes=sorted(set(task.codepoints)))
     subsetter.subset(font)
+    if task.rebase:
+        rebase_variations(font)
+    out_path = Path(task.target)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     subset.save_font(font, str(out_path), options)
-
-
-SubsetTask = tuple[str, str, tuple[int, ...]]  # (source TTF, output WOFF2, codepoints)
 
 
 def _run_subset_worker(tasks_path: Path) -> None:
     """Child-process entry point: build every subset listed in *tasks_path*."""
     tasks = json.loads(tasks_path.read_text(encoding="utf-8"))
-    for src, out, codepoints in tasks:
-        build_woff2_subset(Path(src), Path(out), codepoints)
+    for task in tasks:
+        build_woff2_subset(SubsetTask(*task))
 
 
 def _run_subset_tasks(tasks: list[SubsetTask], jobs: int, out_dir: Path) -> dict[str, int]:
@@ -188,9 +196,9 @@ def _run_subset_tasks(tasks: list[SubsetTask], jobs: int, out_dir: Path) -> dict
     jobs = max(1, min(jobs, len(tasks)))
     print(f"Building {len(tasks)} subset WOFF2 files with {jobs} worker(s)...", flush=True)
     if jobs == 1:
-        for index, (src, out, codepoints) in enumerate(tasks, 1):
-            build_woff2_subset(Path(src), Path(out), codepoints)
-            print(f"[{index:04d}/{len(tasks):04d}] {Path(out).relative_to(out_dir)}", flush=True)
+        for index, task in enumerate(tasks, 1):
+            build_woff2_subset(task)
+            print(f"[{index:04d}/{len(tasks):04d}] {Path(task.target).relative_to(out_dir)}", flush=True)
     else:
         # Defer SIGINT/SIGTERM across the whole temp-dir lifetime so a cancel
         # during shard serialization or cleanup still removes the task files.
@@ -205,7 +213,7 @@ def _run_subset_tasks(tasks: list[SubsetTask], jobs: int, out_dir: Path) -> dict
                 jobs,
                 [f"subset shard {shard + 1}/{jobs}" for shard in range(jobs)],
             )
-    return {out: Path(out).stat().st_size for _src, out, _codepoints in tasks}
+    return {task.target: Path(task.target).stat().st_size for task in tasks}
 
 
 if __name__ == "__main__":

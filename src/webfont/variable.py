@@ -28,10 +28,13 @@ def entries(path, out, *, reference=False):
         ranges = web.format_unicode_range(group.codepoints).replace(", ", ",")
         css = (f'@font-face{{font-family:"{FAMILY}";font-style:normal;font-weight:100 800;'
                f'font-display:swap;src:url("./{url}") format("woff2");unicode-range:{ranges};}}\n')
-        yield (str(path), str(out / url), group.codepoints), css
+        # Keep the reference build and the Latin subset byte-for-byte stable.
+        rebase = not reference and group.name != "latin"
+        yield web.SubsetTask(str(path), str(out / url), group.codepoints, rebase), css
 
 
 def build_web(path, out, jobs, *, reference=False):
+    path, out = path.resolve(), out.resolve()
     licenses(out)
     tasks, rules = zip(*entries(path, out, reference=reference))
     web._run_subset_tasks(list(tasks), jobs, out)
@@ -56,7 +59,8 @@ def check(path, out, *, reference=False):
     with TTFont(path) as font:
         supported = set(font.getBestCmap())
     rules = []
-    for (_, target, points), rule in entries(path, out, reference=reference):
+    for task, rule in entries(path, out, reference=reference):
+        target, points = task.target, task.codepoints
         with TTFont(target) as font:
             axis_check(font)
             if not check_subset_cmap(set(font.getBestCmap()), points, supported):

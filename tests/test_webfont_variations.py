@@ -1,0 +1,84 @@
+"""Check the reconstructed outline independently of the residual algorithm."""
+from types import SimpleNamespace
+
+import pytest
+from fontTools.ttLib.tables.TupleVariation import TupleVariation
+from fontTools.varLib.models import supportScalar
+
+from webfont.variations import rebase_variations
+
+
+def _layers():
+    # The light side uses the actual serialized F2DOT14 locations.
+    a, b = 5461 / 16384, 10923 / 16384
+    supports = [(-1, -a, 0), (-1, -b, -a), (-1, -1, -b),
+                (0, .25, 1), (.25, .5, 1), (.5, .75, 1), (.75, 1, 1)]
+    result = []
+    for i, support in enumerate(supports, 1):
+        outline = [(13 * i, 2 - i), (-i, 3 * i), (0, 0)]
+        phantom = [(i, 0), (-i, 0), (0, 0), (0, -i)]
+        result.append(TupleVariation({"wght": support}, outline + phantom))
+    return result
+
+
+def _rebase(layers, *, composite=False):
+    glyph = SimpleNamespace(isComposite=lambda: composite)
+    variations = {"sample": layers}
+
+    class Font(dict):
+        def getGlyphOrder(self):
+            return list(variations)
+
+    rebase_variations(Font(glyf={"sample": glyph}, gvar=SimpleNamespace(variations=variations)))
+    return variations["sample"]
+
+
+def _delta(layers, position):
+    # None occurs only in phantom-only tuples, where all contours stay still.
+    result = [0.0] * 14
+    for layer in layers:
+        scalar = supportScalar({"wght": position}, layer.axes)
+        for i, point in enumerate(layer.coordinates):
+            if point is not None:
+                for axis, value in enumerate(point):
+                    result[2 * i + axis] += value * scalar
+    return result
+
+
+def test_rebase_bounds_outline_error_without_moving_phantom_points():
+    original = _layers()
+    rebased = _rebase(original)
+    assert [layer.axes["wght"] for layer in rebased[-2:]] == [(-1, -1, 0), (0, 1, 1)]
+    assert any(layer.coordinates[:3] == [None] * 3 for layer in rebased)
+    positions = {i / 64 for i in range(-64, 65)}
+    positions.update(layer.axes["wght"][1] for layer in original)
+    for position in positions:
+        before, after = _delta(original, position), _delta(rebased, position)
+        assert after[6:] == pytest.approx(before[6:], abs=1e-10, rel=0)
+        limit = 0 if position in (-1, 0, 1) else 0.5
+        assert after[:6] == pytest.approx(before[:6], abs=limit + 1e-10, rel=0)
+
+
+def test_rebase_skips_unsupported_variations():
+    layers = _layers()
+    assert _rebase(layers, composite=True) is layers
+    sparse = layers[:-1]
+    assert _rebase(sparse) is sparse
+    layers[1].coordinates[0] = None
+    assert _rebase(layers) is layers
+    layers = _layers()
+    layers[2].axes["wght"] = (-1, -1, 0)
+    assert _rebase(layers) is layers
+    layers = _layers()
+    layers[-1].axes["wdth"] = (0, 1, 1)
+    assert _rebase(layers) is layers
+
+
+def test_motion_with_zero_endpoints_keeps_only_nonzero_corrections():
+    layers = _layers()
+    for layer in layers:
+        layer.coordinates = [(0, 0)] * 7
+    layers[0].coordinates[1] = (5, -7)
+    result, = _rebase(layers)
+    assert result.axes == layers[0].axes
+    assert result.coordinates == layers[0].coordinates

@@ -1,0 +1,79 @@
+"""Re-encode dense, single-axis gvar deltas for better WOFF2 compression."""
+
+from fontTools.ttLib.tables.TupleVariation import TupleVariation
+
+
+# Only handle the nested tents produced by our eight-master varLib build.
+# On either side, each tent peaks farther from the default, and all taper
+# towards the same endpoint. Positions come from the serialized F2DOT14 data.
+def _matches_side(layers, end):
+    previous = 0
+    for layer in layers:
+        if set(layer.axes) != {"wght"}:
+            return False
+        start, peak, stop = layer.axes["wght"]
+        if (start, stop) != (min(previous, end), max(previous, end)):
+            return False
+        if not previous * end < peak * end <= 1:
+            return False
+        previous = peak
+    return previous == end
+
+
+def _rebase_side(layers):
+    """Return the linear endpoint motion and the smaller residual tents."""
+    endpoint = layers[-1].coordinates[:-4]
+    errors = [(0.0, 0.0)] * len(endpoint)
+    previous = 0.0
+    residuals = []
+    for layer in layers:
+        position = abs(layer.axes["wght"][1])
+        # The earlier tents and their accumulated error all decay by this
+        # ratio between peaks. Subtract only the new part of the ramp.
+        decay = (1 - position) / (1 - previous)
+        factor = position - previous * decay
+        coords = []
+        for i, ((x, y), (dx, dy)) in enumerate(zip(layer.coordinates[:-4], endpoint, strict=True)):
+            ex, ey = errors[i]
+            x = (x + ex * decay) - dx * factor
+            y = (y + ey * decay) - dy * factor
+            rx, ry = round(x), round(y)
+            # Carry forward the rounding error so it never accumulates
+            # beyond half a font unit per coordinate at any peak. Between
+            # adjacent peaks both outlines are piecewise linear.
+            errors[i] = (x - rx, y - ry)
+            coords.append((rx, ry))
+        previous = position
+
+        # Keep all four metric phantom points on their original supports.
+        phantom = layer.coordinates[-4:]
+        if any(p != (0, 0) for p in coords):
+            residuals.append(TupleVariation(layer.axes, coords + phantom))
+        elif any(p != (0, 0) for p in phantom):
+            sparse = [None] * len(coords) + [p if p != (0, 0) else None for p in phantom]
+            residuals.append(TupleVariation(layer.axes, sparse))
+
+    ramp = []
+    if any(p != (0, 0) for p in endpoint):
+        end = layers[-1].axes["wght"][1]
+        support = {"wght": (min(0, end), end, max(0, end))}
+        ramp.append(TupleVariation(support, endpoint + [(0, 0)] * 4))
+    return residuals, ramp
+
+
+def rebase_variations(font):
+    """Leave composites, sparse masters and IUP-encoded deltas untouched."""
+    glyf = font["glyf"]
+    variations = font["gvar"].variations
+    for name in font.getGlyphOrder():
+        layers = variations[name]
+        if len(layers) != 7 or glyf[name].isComposite():
+            continue
+        light, bold = layers[:3], layers[3:]
+        if not _matches_side(light, -1) or not _matches_side(bold, 1):
+            continue
+        if any(None in layer.coordinates for layer in layers):
+            continue
+        left, thin = _rebase_side(light)
+        right, heavy = _rebase_side(bold)
+        variations[name] = left + right + thin + heavy
