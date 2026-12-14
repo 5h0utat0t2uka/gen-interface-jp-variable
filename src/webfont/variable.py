@@ -22,7 +22,7 @@ def plan(path, *, reference=False):
     return groups
 
 
-def entries(path, out, *, reference=False, lite=False):
+def entries(path, out, *, mapped_path=None, reference=False, lite=False):
     for i, group in enumerate(plan(path, reference=reference)):
         url = f"w/{i:03}.woff2"
         ranges = web.format_unicode_range(group.codepoints).replace(", ", ",")
@@ -30,13 +30,16 @@ def entries(path, out, *, reference=False, lite=False):
                f'font-display:swap;src:url("./{url}") format("woff2");unicode-range:{ranges};}}\n')
         # Do not rebase the reference build or the Latin subset.
         rebase = not reference and group.name != "latin"
-        yield web.SubsetTask(str(path), str(out / url), group.codepoints, rebase, lite), css
+        if rebase and mapped_path is None:
+            raise ValueError("Missing mapped web font")
+        source = mapped_path if rebase else path
+        yield web.SubsetTask(str(source), str(out / url), group.codepoints, rebase, lite), css
 
 
-def build_web(path, out, jobs, *, reference=False, lite=False):
+def build_web(path, out, jobs, *, mapped_path=None, reference=False, lite=False):
     path, out = path.resolve(), out.resolve()
     licenses(out)
-    tasks, rules = zip(*entries(path, out, reference=reference, lite=lite))
+    tasks, rules = zip(*entries(path, out, mapped_path=mapped_path, reference=reference, lite=lite))
     web._run_subset_tasks(list(tasks), jobs, out)
     (out / "variable.css").write_text("".join(rules), encoding="utf-8")
 
@@ -49,20 +52,26 @@ def check_subset_cmap(actual, points, supported):
     return expected <= actual <= expected | mirrors
 
 
-def check(path, out, *, reference=False, lite=False):
+def check(path, out, *, mapped_path=None, reference=False, lite=False):
     verify_font(path)
     if not reference:
         import uharfbuzz as hb
         from webfont.metrics import check_metrics
 
-        source = hb.Font(hb.Face(path.read_bytes()))
+        verify_font(mapped_path)
+        desktop = hb.Font(hb.Face(path.read_bytes()))
+        mapped = hb.Font(hb.Face(mapped_path.read_bytes()))
+        if desktop.face.unicodes != mapped.face.unicodes:
+            raise ValueError("Mapped and desktop character sets differ")
     with TTFont(path) as font:
         supported = set(font.getBestCmap())
     rules = []
-    for task, rule in entries(path, out, reference=reference, lite=lite):
+    for task, rule in entries(path, out, mapped_path=mapped_path, reference=reference, lite=lite):
         target, points = task.target, task.codepoints
         with TTFont(target) as font:
             axis_check(font)
+            if ("avar" in font) != task.rebase:
+                raise ValueError(f"Unexpected weight mapping: {target}")
             if not check_subset_cmap(set(font.getBestCmap()), points, supported):
                 raise ValueError(f"Subset cmap mismatch: {target}")
             if not reference:
@@ -72,7 +81,10 @@ def check(path, out, *, reference=False, lite=False):
                     )
                     if unexpected:
                         raise ValueError(f"Unexpected Lite features in {target}: {sorted(unexpected)}")
-                check_metrics(source, font, points, lite=lite)
+                if task.rebase:
+                    check_metrics(mapped, font, points, lite=lite, desktop=desktop)
+                else:
+                    check_metrics(desktop, font, points, lite=lite)
         rules.append(rule)
     if len(list((out / "w").glob("*.woff2"))) != len(rules):
         raise ValueError("Unexpected WOFF2 files in output")

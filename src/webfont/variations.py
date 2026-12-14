@@ -2,6 +2,8 @@
 
 from fontTools.ttLib.tables.TupleVariation import TupleVariation
 
+MAX_RESIDUAL = 3  # font units per outline coordinate at 2048 UPM
+
 
 # Only handle the nested tents produced by our eight-master varLib build.
 # On either side, each tent peaks farther from the default, and all taper
@@ -20,7 +22,7 @@ def _matches_side(layers, end):
     return previous == end
 
 
-def _rebase_side(layers):
+def _rebase_side(layers, *, linear_only=False):
     """Return the linear endpoint motion and the smaller residual tents."""
     endpoint = layers[-1].coordinates[:-4]
     errors = [(0.0, 0.0)] * len(endpoint)
@@ -37,10 +39,15 @@ def _rebase_side(layers):
             ex, ey = errors[i]
             x = (x + ex * decay) - dx * factor
             y = (y + ey * decay) - dy * factor
+            # Test the accumulated, unrounded displacement at every peak.
+            # Between peaks both outlines are piecewise linear.
+            if linear_only:
+                if abs(x) > MAX_RESIDUAL or abs(y) > MAX_RESIDUAL:
+                    return None
+                errors[i] = (x, y)
+                continue
+            # Fallback keeps each peak within half a unit of the input.
             rx, ry = round(x), round(y)
-            # Carry forward the rounding error so it never accumulates
-            # beyond half a font unit per coordinate at any peak. Between
-            # adjacent peaks both outlines are piecewise linear.
             errors[i] = (x - rx, y - ry)
             coords.append((rx, ry))
         previous = position
@@ -50,7 +57,7 @@ def _rebase_side(layers):
         if any(p != (0, 0) for p in coords):
             residuals.append(TupleVariation(layer.axes, coords + phantom))
         elif any(p != (0, 0) for p in phantom):
-            sparse = [None] * len(coords) + [p if p != (0, 0) else None for p in phantom]
+            sparse = [None] * len(endpoint) + [p if p != (0, 0) else None for p in phantom]
             residuals.append(TupleVariation(layer.axes, sparse))
 
     ramp = []
@@ -74,6 +81,12 @@ def rebase_variations(font):
             continue
         if any(None in layer.coordinates for layer in layers):
             continue
-        left, thin = _rebase_side(light)
-        right, heavy = _rebase_side(bold)
+        # Either simplify the whole glyph or retain corrections on both sides.
+        left_side = _rebase_side(light, linear_only=True)
+        right_side = _rebase_side(bold, linear_only=True)
+        if left_side is None or right_side is None:
+            left_side = _rebase_side(light)
+            right_side = _rebase_side(bold)
+        left, thin = left_side
+        right, heavy = right_side
         variations[name] = left + right + thin + heavy

@@ -53,7 +53,7 @@
             src = lib.fileset.toSource {
               root = ./.;
               fileset = lib.fileset.unions (
-                if name == "variable" then fontFiles
+                if lib.elem name [ "masters" "variable" "mapped" ] then fontFiles
                 else webFiles ++ lib.optionals (name == "tests") [ ./tests ./benchmarks ./scripts/package_release.py ]
               );
             };
@@ -68,15 +68,23 @@
             '';
             dontInstall = true;
           };
-          variable = build "variable" ''
+          masters = build "masters" ''
             python -m font.build normal --jobs "$jobs"
-            python -m variable.build font --output "$out"
+            mv dist/ttf "$out"
           '';
+          mkVariable = name: flags: build name ''
+            mkdir -p dist
+            ln -s ${masters} dist/ttf
+            python -m variable.build font ${flags} --output "$out"
+          '';
+          variable = mkVariable "variable" "";
+          mapped = mkVariable "mapped" "--mapped";
+          webInputs = "--input ${variable} --mapped-input ${mapped}";
           webfont = build "webfont" ''
-            python -m variable.build web --input ${variable} --output "$out" --jobs "$jobs"
+            python -m variable.build web ${webInputs} --output "$out" --jobs "$jobs"
           '';
           webfont-lite = build "webfont-lite" ''
-            python -m variable.build web --lite --input ${variable} --output "$out" --jobs "$jobs"
+            python -m variable.build web --lite ${webInputs} --output "$out" --jobs "$jobs"
           '';
           reference = build "webfont-reference" ''
             python -m variable.build web --reference --input ${variable} --output "$out" --jobs "$jobs"
@@ -113,11 +121,11 @@
               touch "$out"
             '';
             fonts-lite = build "verify-lite" ''
-              python -m variable.build check --lite --input ${variable} --output ${webfont-lite}
+              python -m variable.build check --lite ${webInputs} --output ${webfont-lite}
               touch "$out"
             '';
             fonts = build "verify" ''
-              python -m variable.build check --input ${variable} --output ${webfont}
+              python -m variable.build check ${webInputs} --output ${webfont}
               touch "$out"
             '';
           };
