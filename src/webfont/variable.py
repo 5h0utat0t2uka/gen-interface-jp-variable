@@ -28,12 +28,13 @@ def entries(path, out, *, mapped_path=None, reference=False, lite=False):
         ranges = web.format_unicode_range(group.codepoints).replace(", ", ",")
         css = (f'@font-face{{font-family:"{FAMILY}";font-style:normal;font-weight:100 800;'
                f'font-display:swap;src:url("./{url}") format("woff2");unicode-range:{ranges};}}\n')
-        # Do not rebase the reference build or the Latin subset.
+        # The reference and Latin subsets both use the original desktop axis.
         rebase = not reference and group.name != "latin"
         if rebase and mapped_path is None:
             raise ValueError("Missing mapped web font")
         source = mapped_path if rebase else path
-        yield web.SubsetTask(str(source), str(out / url), group.codepoints, rebase, lite), css
+        yield web.SubsetTask(str(source), str(out / url), group.codepoints, rebase, lite,
+                             latin=not reference and group.name == "latin"), css
 
 
 def build_web(path, out, jobs, *, mapped_path=None, reference=False, lite=False):

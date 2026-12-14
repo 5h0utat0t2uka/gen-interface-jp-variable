@@ -68,11 +68,13 @@ def _rebase_side(layers, *, linear_only=False):
     return residuals, ramp
 
 
-def rebase_variations(font):
-    """Leave composites, sparse masters and IUP-encoded deltas untouched."""
+def rebase_variations(font, *, preserve=frozenset(), linearize=True):
+    """Re-encode dense outlines, retaining all corrections when linearize is false."""
     glyf = font["glyf"]
     variations = font["gvar"].variations
     for name in font.getGlyphOrder():
+        if name in preserve:
+            continue
         layers = variations[name]
         if len(layers) != 7 or glyf[name].isComposite():
             continue
@@ -82,8 +84,8 @@ def rebase_variations(font):
         if any(None in layer.coordinates for layer in layers):
             continue
         # Either simplify the whole glyph or retain corrections on both sides.
-        left_side = _rebase_side(light, linear_only=True)
-        right_side = _rebase_side(bold, linear_only=True)
+        left_side = _rebase_side(light, linear_only=True) if linearize else None
+        right_side = _rebase_side(bold, linear_only=True) if linearize else None
         if left_side is None or right_side is None:
             left_side = _rebase_side(light)
             right_side = _rebase_side(bold)

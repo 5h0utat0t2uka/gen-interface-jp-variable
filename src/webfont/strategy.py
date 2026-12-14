@@ -6,14 +6,14 @@ from webfont.build import WebFontSubset, build_google_japanese_subset_plan
 
 # A space, an uppercase N, or a common punctuation mark should never pull in
 # kana or kanji for an English page. Keep the alphabet together for kerning.
-_LATIN = set(range(0x20, 0x7F)) | set(map(ord, "\u00a0¥‘’“”–—"))
+LATIN = set(range(0x20, 0x7F)) | set(map(ord, "\u00a0¥‘’“”–—"))
 # Pair positioning only works within a single face. Include the punctuation
 # used by the Japanese kern pairs, including U+2027 and fullwidth ， and ．.
 KANA_PUNCTUATION = set(range(0x3040, 0x3100)) | set(
     map(ord, "　、。「」『』【】〈〉《》…！？（）［］：；％＆＋／－〜～※，．‧")
 )
 _GROUPS = (
-    ("latin", _LATIN),
+    ("latin", LATIN),
     ("kana-punctuation", KANA_PUNCTUATION),
     ("interface", tuple(map(ord, "検索結果一覧詳細表示情報設定確認変更登録更新保存削除追加編集選択戻次開閉入力送信取消内容画面利用終了"))),
     ("calendar", tuple(map(ord, "年月日時分秒曜火水木金土午前後点今週間"))),

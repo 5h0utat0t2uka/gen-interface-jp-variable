@@ -1,4 +1,4 @@
-"""Check advances and Japanese pair positioning against the unsplit variable TTFs."""
+"""Check advances and Latin and Japanese positioning against the unsplit TTFs."""
 
 from io import BytesIO
 from itertools import product
@@ -6,12 +6,16 @@ from itertools import product
 import uharfbuzz as hb
 
 from font.build import WEIGHTS
-from webfont.strategy import KANA_PUNCTUATION
+from webfont.strategy import KANA_PUNCTUATION, LATIN
 
 # Check intermediate weights on both sides of the default, including the
 # Latin hinting regression case at 675.
 _WEIGHTS = [weight for weight, _, _ in WEIGHTS] + [175, 450, 675]
-_FEATURES = ({"kern": True}, {"kern": True, "ss09": True}, {"kern": True, "halt": True})
+_KANA_FEATURES = ({"kern": True}, {"kern": True, "ss09": True}, {"kern": True, "halt": True})
+_LATIN_FEATURES = (
+    {"kern": True}, {"kern": False}, {"kern": True, "tnum": True},
+    {"kern": True, "fwid": True}, {"kern": True, "hwid": True},
+)
 
 
 def _positions(font, text, features):
@@ -21,7 +25,7 @@ def _positions(font, text, features):
     buffer.language = "ja"
     hb.shape(font, buffer, features)
     # Subsetting renumbers glyphs, so compare positions rather than glyph IDs.
-    return [(p.x_advance, p.x_offset, p.y_offset) for p in buffer.glyph_positions]
+    return [(p.x_advance, p.y_advance, p.x_offset, p.y_offset) for p in buffer.glyph_positions]
 
 
 def check_metrics(source, subset, points, *, lite=False, desktop=None):
@@ -38,6 +42,9 @@ def check_metrics(source, subset, points, *, lite=False, desktop=None):
     kana = sorted(KANA_PUNCTUATION.intersection(points))
     if kana and set(kana) != KANA_PUNCTUATION.intersection(source.face.unicodes):
         raise ValueError("Kana and Japanese punctuation must share one subset")
+    latin = sorted(LATIN.intersection(points))
+    if latin and set(latin) != LATIN.intersection(source.face.unicodes):
+        raise ValueError("Latin letters, digits, spaces and punctuation must share one subset")
 
     for weight in _WEIGHTS:
         source.set_variations({"wght": weight})
@@ -76,13 +83,14 @@ def check_metrics(source, subset, points, *, lite=False, desktop=None):
                 if expected != _positions(web, text, {"dlig": True}):
                     raise ValueError(f"Ligature mismatch for {text} at {weight}")
 
-        for left, right in product(kana, repeat=2):
-            text = chr(left) + chr(right)
-            for features in _FEATURES:
-                expected = _positions(source, text, features)
-                actual = _positions(web, text, features)
-                if actual != expected:
-                    raise ValueError(
-                        f"Position mismatch U+{left:04X} U+{right:04X} at {weight} "
-                        f"with {features}: {expected} != {actual}"
-                    )
+        for group, settings in ((kana, _KANA_FEATURES), (latin, _LATIN_FEATURES)):
+            for left, right in product(group, repeat=2):
+                text = chr(left) + chr(right)
+                for features in settings:
+                    expected = _positions(source, text, features)
+                    actual = _positions(web, text, features)
+                    if actual != expected:
+                        raise ValueError(
+                            f"Position mismatch U+{left:04X} U+{right:04X} at {weight} "
+                            f"with {features}: {expected} != {actual}"
+                        )

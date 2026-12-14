@@ -3,11 +3,34 @@
 import pytest
 
 from webfont.build import (
+    _protected_latin_glyphs,
     build_google_japanese_subset_plan,
     format_unicode_range,
     merge_codepoints_to_ranges,
     parse_slicing_strategy,
 )
+
+
+def test_latin_protection_follows_substitutions_and_composite_components(synthetic_ttf):
+    from fontTools.feaLib.builder import addOpenTypeFeaturesFromString
+
+    font = synthetic_ttf
+    # A is only reachable as a component. The composite is shared between an
+    # explicit width feature and tabular figures, so both must be protected.
+    for table in font["cmap"].tables:
+        table.cmap.pop(ord("A"), None)
+    addOpenTypeFeaturesFromString(font, """
+        feature tnum { sub uni3042 by compositeA; } tnum;
+        feature fwid { sub uni30A2 by compositeA; } fwid;
+        feature hwid { sub uni4E00 by uni3031.vert; } hwid;
+    """)
+    order = font.getGlyphOrder().copy()
+    gsub = font.getTableData("GSUB")
+    protected = _protected_latin_glyphs(font)
+    assert {"uni3042", "uni30A2", "compositeA", "A"} <= protected
+    assert "uni3031.vert" not in protected
+    assert font.getGlyphOrder() == order
+    assert font.getTableData("GSUB") == gsub
 
 
 # ---------------------------------------------------------------------------

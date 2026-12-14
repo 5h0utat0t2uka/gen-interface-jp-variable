@@ -21,7 +21,7 @@ def _layers():
     return result
 
 
-def _rebase(layers, *, composite=False):
+def _rebase(layers, *, composite=False, **kwargs):
     glyph = SimpleNamespace(isComposite=lambda: composite)
     variations = {"sample": layers}
 
@@ -29,7 +29,7 @@ def _rebase(layers, *, composite=False):
         def getGlyphOrder(self):
             return list(variations)
 
-    rebase_variations(Font(glyf={"sample": glyph}, gvar=SimpleNamespace(variations=variations)))
+    rebase_variations(Font(glyf={"sample": glyph}, gvar=SimpleNamespace(variations=variations)), **kwargs)
     return variations["sample"]
 
 
@@ -72,6 +72,21 @@ def test_rebase_skips_unsupported_variations():
     layers = _layers()
     layers[-1].axes["wdth"] = (0, 1, 1)
     assert _rebase(layers) is layers
+
+
+def test_latin_preserves_protected_glyphs_and_small_alternate_corrections():
+    original = _layers()
+    for layer in original:
+        layer.coordinates[:3] = [(0, 0)] * 3
+    original[0].coordinates[0] = (2, -1)
+    for layer, value in zip(original[3:], (3, 4, 6, 12), strict=True):
+        layer.coordinates[0] = (value, 0)
+    assert _rebase(original, preserve={"sample"}, linearize=False) is original
+    result = _rebase(original, linearize=False)
+    assert result[-1].axes == {"wght": (0, 1, 1)}
+    for layer in original:
+        t = layer.axes["wght"][1]
+        assert _delta(result, t) == pytest.approx(_delta(original, t))
 
 
 def test_motion_with_zero_endpoints_keeps_only_nonzero_corrections():

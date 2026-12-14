@@ -30,6 +30,7 @@ def test_variable_css(monkeypatch, tmp_path):
     for task, rule in webfont.entries("font.ttf", tmp_path, mapped_path="mapped.ttf"):
         points = task.codepoints
         assert task.target.endswith(".woff2")
+        assert task.latin == (ord("A") in points)
         assert task.rebase == (ord("A") not in points)
         assert task.source == ("mapped.ttf" if task.rebase else "font.ttf")
         assert "font-weight:100 800;" in rule
@@ -72,6 +73,7 @@ def test_reference_keeps_original_variations(monkeypatch, tmp_path):
     ])
     (task, _), = webfont.entries("font.ttf", tmp_path, reference=True)
     assert not task.rebase
+    assert not task.latin
     assert task.source == "font.ttf"
 
 
