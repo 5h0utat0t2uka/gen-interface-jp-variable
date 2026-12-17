@@ -186,7 +186,7 @@ nix develop -c python benchmarks/benchmark.py \
 `kern` を有効にし、標準設定、`ss09` 併用、`halt` 併用の 3 通りを検査します。「キロメートル」と「アパート」では、`dlig` を要求した場合に通常版では合字が使われ、Lite 版では合字を無効にした TTF と同じ組版になることを照合します。比較用の `webfont-reference` はこの検査の対象外です。
 
 テストだけを実行する場合は `nix develop -c python -m pytest -q` を使います。
-`nix flake check --all-systems --no-build` では両 OS の定義を評価できます。各 OS の実ビルドは CI で実行します。
+`nix flake check --all-systems --no-build` では両 OS の定義を評価できます。各 OS の実ビルドには、その OS 上で `nix flake check --no-update-lock-file -L` を実行します。
 
 ## 依存関係の管理
 
@@ -205,7 +205,8 @@ GitHub Actions と Nix はそれぞれ 1 グループ、uv はマイナー・パ
 ## CI とリリース
 
 [CI](../.github/workflows/ci.yml) は `main` への push、`main` 宛てのプルリクエスト、手動実行、リリースタグの push で動作します。
-Linux と macOS でテストとビルドを行い、Linux で作成した配布ファイルを `fonts` アーティファクトとして 7 日間保存します。
+現在は Linux（`ubuntu-24.04`）でテストとビルドを行い、配布ファイルを `fonts` アーティファクトとして 7 日間保存します。
+macOS のジョブはランナーの割り当てが安定するまで一時停止しています。再開するには `ci.yml` の `matrix.os` にある `- macos-26` のコメントを外します。
 Linux ではベンチマークも実行します。結果はジョブのサマリーに表示され、Markdown と JSON を `benchmark` アーティファクトから 7 日間取得できます。
 手動実行では成果物の確認まで行えます。
 
@@ -227,7 +228,7 @@ git tag -a "v$version" -m "Gen Interface JP Variable v$version" &&
 ```
 
 CI はタグと `project.version` が一致し、対象コミットが `main` の履歴に含まれていることを確認します。
-両 OS の検査に合格すると、GitHub Releases に以下の 4 ファイルを公開します。
+`matrix.os` で有効なすべての OS の検査に合格すると、GitHub Releases に以下の 4 ファイルを公開します。
 
 - `gen-interface-jp-variable-ttf.zip`
 - `gen-interface-jp-variable-webfont.zip`
