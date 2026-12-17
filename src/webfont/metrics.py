@@ -6,6 +6,7 @@ from itertools import product
 import uharfbuzz as hb
 
 from font.build import WEIGHTS
+from variable.build import DISPLAY, TEXT
 from webfont.strategy import KANA_PUNCTUATION, LATIN
 
 # Check intermediate weights on both sides of the default, including the
@@ -46,42 +47,43 @@ def check_metrics(source, subset, points, *, lite=False, desktop=None):
     if latin and set(latin) != LATIN.intersection(source.face.unicodes):
         raise ValueError("Latin letters, digits, spaces and punctuation must share one subset")
 
-    for weight in _WEIGHTS:
-        source.set_variations({"wght": weight})
-        web.set_variations({"wght": weight})
+    for weight, size in product(_WEIGHTS, (TEXT, (TEXT + DISPLAY) / 2, DISPLAY)):
+        location = {"wght": weight, "opsz": size}
+        source.set_variations(location)
+        web.set_variations(location)
         if desktop is not None:
-            desktop.set_variations({"wght": weight})
+            desktop.set_variations(location)
         for cp in points:
             src_gid = source.get_nominal_glyph(cp)
             web_gid = web.get_nominal_glyph(cp)
             expected = source.get_glyph_h_advance(src_gid)
             actual = web.get_glyph_h_advance(web_gid)
             if actual != expected:
-                raise ValueError(f"Advance mismatch U+{cp:04X} at {weight}: {expected} != {actual}")
+                raise ValueError(f"Advance mismatch U+{cp:04X} at {location}: {expected} != {actual}")
             # Subsetting must be exact against its own source. The change of
             # design coordinates can move integer rounding by one font unit.
             if desktop is not None:
                 gid = desktop.get_nominal_glyph(cp)
                 if abs(desktop.get_glyph_h_advance(gid) - actual) > 1:
-                    raise ValueError(f"Desktop advance mismatch U+{cp:04X} at {weight}")
+                    raise ValueError(f"Desktop advance mismatch U+{cp:04X} at {location}")
                 if not lite and desktop.get_glyph_v_advance(gid) != web.get_glyph_v_advance(web_gid):
-                    raise ValueError(f"Desktop vertical advance mismatch U+{cp:04X} at {weight}")
+                    raise ValueError(f"Desktop vertical advance mismatch U+{cp:04X} at {location}")
             if not lite and source.get_glyph_v_advance(src_gid) != web.get_glyph_v_advance(web_gid):
-                raise ValueError(f"Vertical advance mismatch U+{cp:04X} at {weight}")
+                raise ValueError(f"Vertical advance mismatch U+{cp:04X} at {location}")
 
         # Guard Latin pair adjustments as well as individual advances.
         for text in ("AVATAR To", "0123456789 50% OFF"):
             if all(ord(c) in points for c in text):
                 features = {"kern": True}
                 if _positions(source, text, features) != _positions(web, text, features):
-                    raise ValueError(f"Latin position mismatch for {text} at {weight}")
+                    raise ValueError(f"Latin position mismatch for {text} at {location}")
 
         # A discretionary ligature can span more than two characters.
         for text in ("キロメートル", "アパート"):
             if all(ord(c) in kana for c in text):
                 expected = _positions(source, text, {"dlig": not lite})
                 if expected != _positions(web, text, {"dlig": True}):
-                    raise ValueError(f"Ligature mismatch for {text} at {weight}")
+                    raise ValueError(f"Ligature mismatch for {text} at {location}")
 
         for group, settings in ((kana, _KANA_FEATURES), (latin, _LATIN_FEATURES)):
             for left, right in product(group, repeat=2):
@@ -91,6 +93,6 @@ def check_metrics(source, subset, points, *, lite=False, desktop=None):
                     actual = _positions(web, text, features)
                     if actual != expected:
                         raise ValueError(
-                            f"Position mismatch U+{left:04X} U+{right:04X} at {weight} "
+                            f"Position mismatch U+{left:04X} U+{right:04X} at {location} "
                             f"with {features}: {expected} != {actual}"
                         )
