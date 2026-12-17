@@ -33,11 +33,11 @@ def _rebase(layers, *, composite=False, **kwargs):
     return variations["sample"]
 
 
-def _delta(layers, position):
+def _delta(layers, position, optical=0):
     # None occurs only in phantom-only tuples, where all contours stay still.
     result = [0.0] * 14
     for layer in layers:
-        scalar = supportScalar({"wght": position}, layer.axes)
+        scalar = supportScalar({"wght": position, "opsz": optical}, layer.axes)
         for i, point in enumerate(layer.coordinates):
             if point is not None:
                 for axis, value in enumerate(point):
@@ -128,3 +128,21 @@ def test_cumulative_error_above_limit_keeps_corrections_on_both_sides():
     for v in layers:
         peak = v.axes["wght"][1]
         assert _delta(result, peak) == pytest.approx(_delta(layers, peak))
+
+
+@pytest.mark.parametrize("linearize", [True, False])
+def test_optical_and_cross_axis_tuples_survive_weight_rebasing(linearize):
+    weights = _layers()
+    for v in weights:
+        v.coordinates[:3] = [(0, 0)] * 3
+    weights[0].coordinates[1] = (1, 0)
+    optical = TupleVariation({"opsz": (0, 1, 1)}, [(4, 2)] * 3 + [(2, 0), (-10, 0), (0, 1), (0, 2)])
+    cross = TupleVariation({"opsz": (0, 1, 1), **weights[0].axes}, [(1, 2)] * 7)
+    original = [optical, *weights, cross]
+    result = _rebase(original, linearize=linearize)
+    assert result == _rebase(weights, linearize=linearize) + [optical, cross]
+    for t in (-1, -.75, -.25, 0, .5, 1):
+        for size in (0, .5, 1):
+            before, after = _delta(original, t, size), _delta(result, t, size)
+            assert after[6:] == pytest.approx(before[6:])
+            assert after[:6] == pytest.approx(before[:6], abs=3 if linearize else .5)

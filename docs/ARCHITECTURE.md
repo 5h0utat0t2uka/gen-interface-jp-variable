@@ -31,10 +31,22 @@ cp -R result-webfont/. "$dest/"
 ## ビルドの流れ
 
 1. [flake.nix](../flake.nix) が `flake.lock` の Nix 入力と `uv.lock` の Python パッケージを使い、uv2nix で Python 3.13 の環境を構築します。元フォントと日本語の分割定義は `vendor/` に固定しています。
-2. [font.build](../src/font/build.py) が Inter Variable と Noto Sans JP から 100 刻みで 8 個の中間マスターを作ります。これらはビルド中だけ使用します。
-3. [variable.build](../src/variable/build.py) が各マスターのグリフ順と文字マップを照合し、マーク位置の並びを揃えてから fontTools varLib で配布用の可変 TTF と Web 用の中間 TTF を生成します。両方ともウェイトは 100〜800、既定値は 400 です。
+2. [font.build](../src/font/build.py) が Inter Variable と Noto Sans JP から本文と Display の各 8 ウェイト、計 16 個の中間マスターを作ります。これらはビルド中だけ使用します。
+3. [variable.build](../src/variable/build.py) が各マスターのグリフ順と文字マップを照合し、マーク位置の並びを揃えてから fontTools varLib で配布用の可変 TTF と Web 用の中間 TTF を生成します。両方とも `wght` は 100〜800（既定値 400）、`opsz` は 14〜32（既定値 14）です。
 4. [webfont.strategy](../src/webfont/strategy.py) が文字をグループに分け、[webfont.variable](../src/webfont/variable.py) が可変 WOFF2 と `variable.css` を生成します。
 5. [package_release.py](../scripts/package_release.py) が配布ファイルを選別し、ZIP 内の順序・時刻・パーミッションを固定して、3 個の ZIP と SHA-256 の一覧を生成します。
+
+## 本文と Display の統合
+
+`opsz` の両端はフォーク元の本文用と Display 用の設定です。Inter Variable の光学サイズをそれぞれ 14、32 に設定します。和文は同じウェイトの Noto Sans JP を共有し、縮小率 92.5%、ベースライン補正、小書きかなの余白、約物の処理を両端で維持します。
+
+| 追加トラッキング（1,000 UPM 基準） | 本文（14） | Display（32） |
+| --- | ---: | ---: |
+| 漢字など | +30 | 0 |
+| かな・主要約物 | +45 | 0 |
+| 和文の縦送り | +9 | 0 |
+
+`opsz` の中間値では両端の字形とメトリクスを補間します。フォントの既定インスタンスは本文用の Regular です。Web で両端を比較するときはブラウザの自動調整を無効にして `opsz` を明示してください。
 
 ## Web フォントの分割
 
@@ -74,21 +86,22 @@ fontTools が右から左に書く言語のために保持する鏡像文字は�
 
 ### かな・漢字などのグループ
 
-`latin` 以外のグループは、同じ 8 個のマスターから作る Web 用の中間 TTF を使います。
+`latin` 以外のグループは、同じ 16 個のマスターから作る Web 用の中間 TTF を使います。
 
 1. [ウェイト軸の設定](../src/variable/build.py) で、各マスターの Noto Sans JP のウェイトを元フォントの `fvar` と `avar` で正規化し、設計座標にします。CSS のウェイトと設計座標の対応は 8 点だけ指定します。
 2. 分割後、[補間データの変換](../src/webfont/variations.py) で、既定の 400 から 100・800 への輪郭の動きを設計座標上でそれぞれ直線に置き換えたときの残差を求めます。両側の全マスターで全輪郭点の X・Y それぞれの残差が 3 フォント単位以内なら、そのグリフの中間の輪郭差分を省きます。
 3. どこか 1 点でも上限を超えた場合は両側とも補正を残し、丸め誤差を各座標 0.5 単位以内に抑えます。いずれの場合も、送り幅などに関わる 4 個の仮想点は元の変化量と適用範囲を維持します。
 
 1 em は 2,048 単位です。この上限は Web 用中間 TTF に対する各座標の誤差です。配布用 TTF との描画差は、軸の変換やブラウザの丸め処理によっても変わります。
-輪郭差分の変換対象は、8 マスターに対応する 7 組の差分を持ち、補間の適用範囲が想定どおりの単純グリフです。
+光学サイズだけの差分と `wght`・`opsz` の両方に依存する差分はそのまま残します。
+輪郭差分の変換対象は、本文側の 8 ウェイトに対応する 7 組のウェイト単独の差分を持ち、補間の適用範囲が想定どおりの単純グリフです。
 複合グリフ自体や、差分が省略されているグリフは対象外です。
 
-Nix は中間 TTF を自動生成します。Python で直接実行する場合は、`font.build normal` で作成したマスターから次の順に生成します。
+Nix は中間 TTF を自動生成します。Python で直接実行する場合は、`font.build all` で作成したマスターから次の順に生成します。
 
 ```sh
 export PYTHONPATH="$PWD/src"
-python -m font.build normal
+python -m font.build all
 python -m variable.build font --output dist/variable
 python -m variable.build font --mapped --output dist/mapped
 python -m variable.build web --mapped-input dist/mapped --output dist/webfont
@@ -114,7 +127,7 @@ cat result-benchmark/benchmark.md
 cat result-benchmark/lite/benchmark.md
 ```
 
-同じ 8 個のマスターと依存関係を使って比較用と配布用の Web フォントをビルドし、[サンプル文面](../benchmarks/samples.json) ごとに比較します。
+同じ 16 個のマスターと依存関係を使って比較用と配布用の Web フォントをビルドし、[サンプル文面](../benchmarks/samples.json) ごとに比較します。
 [ベンチマーク](../benchmarks/benchmark.py) は生成された CSS と WOFF2 を読み、次の値を算出します。出力先ごとに次の 2 組を比較します。
 
 - ルートでは `webfont-reference` と通常版を比較します。分割方法と補間データの両方の違いが含まれます。
@@ -159,11 +172,13 @@ nix develop -c python benchmarks/benchmark.py \
 | --- | --- |
 | `lock` | オフラインで `uv lock --check` を実行 |
 | `tests` | pytest で生成処理と文字の分割を検査 |
-| `fonts` | 可変 TTF の欧文・かな・漢字の変化量、各 WOFF2 の軸・文字マップ・送り幅、かなと約物の字間、CSS の一致を確認 |
+| `fonts` | 本文・Display の各マスターと可変 TTF の比較、各 WOFF2 の軸・文字マップ・送り幅、かなと約物の字間、CSS の一致を確認 |
 | `fonts-lite` | Lite 版の軸・文字マップ・横送り・字間と、除外対象の機能やテーブルが残っていないことを確認 |
 | `release` | WOFF2 の連番と参照先、アーカイブの構成と CRC を確認 |
 
-[組版の検査](../src/webfont/metrics.py) では、配布用 WOFF2 と各グループに使用した分割前の TTF を、100〜800 の 8 ウェイトと中間の 175・450・675 で比較します。
+[マスターとの照合](../scripts/check_masters.py) では、配布用と Web 用の可変 TTF を本文・Display の各 8 ウェイトに設定します。静的マスターに対し、全収録文字の縦送りが一致し、横送りとサンプル文のグリフ配置の差が丸めを考慮して 1 フォント単位以内であることを確認します。既定ウェイトの 400 ではこれらも完全一致を求めます。
+
+[組版の検査](../src/webfont/metrics.py) では、配布用 WOFF2 と各グループに使用した分割前の TTF を、100〜800 の 8 ウェイトと中間の 175・450・675、光学サイズ 14・23・32 の全 33 組で比較します。
 さらに Web 用中間 TTF を使ったグループは、配布用 TTF との横送りの差が 1 単位以内であることと、通常版では縦送りが一致することを確認します。
 英数字グループでは全 2 文字の組み合わせを、カーニングの有効・無効と、有効時に `tnum`・`fwid`・`hwid` をそれぞれ併用した計 5 通りで検査します。
 さらに `AVATAR To` と `0123456789 50% OFF` の配置も検査します。

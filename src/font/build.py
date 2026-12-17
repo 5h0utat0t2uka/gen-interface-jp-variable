@@ -20,7 +20,7 @@ Families:
   - Gen Interface JP         : Inter       + proportional Noto, tracking +30 (kana/punct +45, vertical JP +9) at 1000 UPM
   - Gen Interface JP Display : InterDisplay + proportional Noto, tracking +0
 
-The variable builder combines the normal masters from dist/ttf/.
+The variable builder combines both families as optical-size masters from dist/ttf/.
 """
 
 from __future__ import annotations

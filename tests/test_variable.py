@@ -6,11 +6,18 @@ from font import build as base
 
 def test_axis():
     space = build.designspace()
-    axis, = space.axes
+    axis, optical = space.axes
     assert (axis.tag, axis.minimum, axis.default, axis.maximum) == ("wght", 100, 400, 800)
-    assert [item.location["Weight"] for item in space.sources] == list(range(100, 801, 100))
+    assert (optical.name, optical.tag, optical.minimum, optical.default, optical.maximum) == (
+        "Optical Size", "opsz", 14, 14, 32,
+    )
+    assert [item.location for item in space.sources] == [
+        {"Weight": w, "Optical Size": size} for size in (14, 32) for w in range(100, 801, 100)
+    ]
     assert space.findDefault().name == "Regular"
-    assert len(space.instances) == len(space.sources)
+    assert len(space.instances) == len(space.sources) == 16
+    assert len({item.styleName for item in space.instances}) == 16
+    assert all(item.familyName == build.FAMILY for item in space.instances)
 
 
 def test_master_inputs():
@@ -18,8 +25,11 @@ def test_master_inputs():
         (100, 100), (200, 270), (300, 355), (400, 465),
         (500, 575), (600, 690), (700, 800), (800, 900),
     ]
-    for source, (_, style, _) in zip(build.designspace().sources, base.WEIGHTS, strict=True):
-        assert source.path.endswith(f"/Gen Interface JP/GenInterfaceJP-{style}.ttf")
+    for source, (_, style, _) in zip(build.designspace().sources, base.WEIGHTS * 2, strict=True):
+        suffix = " Display" if source.location["Optical Size"] == 32 else ""
+        assert source.path.endswith(
+            f"/Gen Interface JP{suffix}/GenInterfaceJP{suffix.strip()}-{style}.ttf"
+        )
 
 
 def test_variable_css(monkeypatch, tmp_path):
@@ -79,12 +89,16 @@ def test_reference_keeps_original_variations(monkeypatch, tmp_path):
 
 def test_mapped_axis_preserves_css_weights_and_tracks_noto_design_coordinates():
     space = build.designspace(mapped=True)
-    axis, = space.axes
+    axis, optical = space.axes
     assert (axis.minimum, axis.default, axis.maximum) == (100, 400, 800)
     assert space.findDefault().name == "Regular"
     assert len(axis.map) == 8
-    for (weight, _, _), source, instance in zip(base.WEIGHTS, space.sources, space.instances, strict=True):
-        assert source.location == instance.location == {"Weight": axis.map_forward(weight)}
+    assert not optical.map
+    for (weight, _, _), source, instance in zip(base.WEIGHTS * 2, space.sources, space.instances, strict=True):
+        size = 32 if source.name.startswith("Display ") else 14
+        assert source.location == instance.location == {
+            "Weight": axis.map_forward(weight), "Optical Size": size,
+        }
         assert axis.map_backward(source.location["Weight"]) == weight
     # The vendored Noto axis starts at 100. Its avar changes the normalized
     # coordinate of 465 (Regular) from 0.45625 to just over 0.5.

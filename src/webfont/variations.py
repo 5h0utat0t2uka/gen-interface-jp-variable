@@ -1,11 +1,11 @@
-"""Re-encode dense, single-axis gvar deltas for better WOFF2 compression."""
+"""Re-encode the weight-only part of two-axis gvar deltas for better WOFF2 compression."""
 
 from fontTools.ttLib.tables.TupleVariation import TupleVariation
 
 MAX_RESIDUAL = 3  # font units per outline coordinate at 2048 UPM
 
 
-# Only handle the nested tents produced by our eight-master varLib build.
+# Only handle the nested tents produced by our eight weight positions.
 # On either side, each tent peaks farther from the default, and all taper
 # towards the same endpoint. Positions come from the serialized F2DOT14 data.
 def _matches_side(layers, end):
@@ -75,7 +75,10 @@ def rebase_variations(font, *, preserve=frozenset(), linearize=True):
     for name in font.getGlyphOrder():
         if name in preserve:
             continue
-        layers = variations[name]
+        # Each tuple contributes additively. Only the pure weight tuples
+        # have the original nested supports. Keep the optical size and
+        # cross-axis corrections intact, including their phantom points.
+        layers = [layer for layer in variations[name] if "opsz" not in layer.axes]
         if len(layers) != 7 or glyf[name].isComposite():
             continue
         light, bold = layers[:3], layers[3:]
@@ -91,4 +94,5 @@ def rebase_variations(font, *, preserve=frozenset(), linearize=True):
             right_side = _rebase_side(bold)
         left, thin = left_side
         right, heavy = right_side
-        variations[name] = left + right + thin + heavy
+        optical = [layer for layer in variations[name] if "opsz" in layer.axes]
+        variations[name] = left + right + thin + heavy + optical

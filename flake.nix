@@ -69,7 +69,7 @@
             dontInstall = true;
           };
           masters = build "masters" ''
-            python -m font.build normal --jobs "$jobs"
+            python -m font.build all --jobs "$jobs"
             mv dist/ttf "$out"
           '';
           mkVariable = name: flags: build name ''
@@ -125,6 +125,9 @@
               touch "$out"
             '';
             fonts = build "verify" ''
+              mkdir -p dist
+              ln -s ${masters} dist/ttf
+              python ${./scripts/check_masters.py} ${variable} ${mapped}
               python -m variable.build check ${webInputs} --output ${webfont}
               touch "$out"
             '';

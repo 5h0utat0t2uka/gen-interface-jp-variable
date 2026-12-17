@@ -2,7 +2,15 @@
 
 [Gen Interface JP](https://github.com/yamatoiizuka/gen-interface-jp) をベースにした非公式の可変フォントです。
 欧文には Inter、和文には Noto Sans JP を使用しています。
-ウェイト（`wght`）は 100〜800 の範囲で連続的に調整でき、既定値は 400 です。
+本文と見出し（Display）を 1 ファミリーに収録し、太さと光学サイズを独立して調整できます。
+
+| 軸 | 範囲 | フォントの既定値 |
+| --- | --- | --- |
+| 太さ（`wght`） | 100〜800 | 400 |
+| 光学サイズ（`opsz`） | 14（本文）〜32（Display） | 14 |
+
+`opsz` を大きくすると欧文の字形が変わり、和文では漢字やかなの字間が詰まります。
+通常版と Lite 版の両方で利用できます。v0.10.1 以前の配布ファイルは `wght` のみに対応しています。
 
 ## ダウンロード
 
@@ -27,7 +35,7 @@ shasum -a 256 -c SHA256SUMS
 
 ## Web サイトで使う
 
-通常版と Lite 版からどちらか一方を選びます。両版の収録文字、ウェイト範囲、CSS は共通です。
+通常版と Lite 版からどちらか一方を選びます。両版の収録文字、可変軸、CSS は共通です。
 Lite 版も横書きのカーニングや濁点の合成に対応しています。縦書きや任意合字（`dlig`）を使う場合は通常版を選んでください。
 
 Web フォントの ZIP をプロジェクトのルートに置きます。以下は通常版の例です。
@@ -78,6 +86,7 @@ HTML の `<head>` でスタイルシートを読み込みます。サイトを�
 body {
   font-family: "Gen Interface JP Variable", sans-serif;
   font-weight: 400;
+  font-optical-sizing: auto;
 }
 
 h1 {
@@ -85,14 +94,32 @@ h1 {
 }
 ```
 
+対応ブラウザでは [`font-optical-sizing: auto`](https://developer.mozilla.org/ja/docs/Web/CSS/Reference/Properties/font-optical-sizing)（初期値）で文字サイズに応じて光学サイズが変わります。旧版から更新すると、同じ文字サイズでも字間や折り返しが変わることがあります。
+
+従来の本文用の設定を維持して見出しだけを Display にする場合は、次のように固定できます。
+`opsz` はフォント内の光学サイズを指定する値です。画面上の文字の大きさは `font-size` で指定します。
+
+```css
+body {
+  font-optical-sizing: none;
+  font-variation-settings: "opsz" 14;
+}
+
+h1 {
+  font-weight: 650;
+  font-variation-settings: "opsz" 32;
+}
+```
+
+中間のデザインには `"opsz" 23` のような値も指定できます。
 ブラウザは `variable.css` の `unicode-range` に基づいて、ページの表示に必要な文字を含む WOFF2 だけを読み込みます。
-各ファイルが 100〜800 のウェイトに対応しているため、太さごとに CSS を読み込む必要はありません。
+各ファイルに両軸が含まれるため、太さや光学サイズごとに別の CSS や WOFF2 を読み込む必要はありません。
 更新時は `variable.css` と `w/` を同じバージョンのものにまとめて入れ替えてください。
 
 ## デスクトップで使う
 
 デスクトップ用の ZIP を展開し、`GenInterfaceJPVariable.ttf` を OS にインストールします。
-可変フォントに対応したアプリで「Gen Interface JP Variable」を選び、ウェイトを調整します。
+可変フォントに対応したアプリで「Gen Interface JP Variable」を選び、ウェイトと光学サイズを調整します。
 
 ## ソースからビルドする
 
@@ -101,7 +128,7 @@ Apple Silicon 搭載の Mac と x86_64 Linux で、Nix を使ってフォント�
 
 ### Web フォントの転送量を比較する
 
-同じ 8 個のマスターから比較用の Web フォントと、文字の分割と補間データを最適化した Web フォントを生成し、英語、記事、設定画面、フォームなどの文面で、初回読み込みに必要な容量とファイル数を比較できます。
+本文と Display の計 16 個のマスターから、比較用と配布用の Web フォントを生成します。英語、記事、設定画面、フォームなどの文面で、初回読み込みに必要な容量とファイル数を比較できます。
 
 ```sh
 nix build .#benchmark -o result-benchmark

@@ -1,4 +1,4 @@
-"""Build and check an independent variable edition of the normal family."""
+"""Build and check a variable family with weight and optical size axes."""
 import argparse
 import logging
 import shutil
@@ -14,6 +14,9 @@ FAMILY = "Gen Interface JP Variable"
 STEM = FAMILY.replace(" ", "")
 FILE = STEM + ".ttf"
 ROOT = Path(base.ROOT)
+TEXT = base.FAMILIES["normal"]["interOpsz"]
+DISPLAY = base.FAMILIES["display"]["interOpsz"]
+OPTICAL_AXIS = "Optical Size"
 
 
 def licenses(out):
@@ -37,17 +40,21 @@ def designspace(*, mapped=False):
     axis = space.addAxisDescriptor(name="Weight", tag="wght", minimum=100, default=400, maximum=800)
     if mapped:
         # Noto's fvar + avar define design coordinates. Keep the public weights
-        # and sample the map only at the eight masters, including Regular.
+        # and sample the map only at the eight weights, including Regular.
         with TTFont(base.NOTO_VARIABLE) as noto:
             axis.map = [
                 (weight, noto.normalizeLocation({"wght": value})["wght"])
                 for weight, _, value in base.WEIGHTS
             ]
-    for weight, style, _ in base.WEIGHTS:
-        location = {"Weight": axis.map_forward(weight)}
-        path = base._final_ttf_path(base.FAMILIES["normal"], style)
-        space.addSourceDescriptor(name=style, path=path, location=location)
-        space.addInstanceDescriptor(familyName=FAMILY, styleName=style, location=location)
+    space.addAxisDescriptor(name=OPTICAL_AXIS, tag="opsz", minimum=TEXT, default=TEXT, maximum=DISPLAY)
+    for family_key in ("normal", "display"):
+        family = base.FAMILIES[family_key]
+        for weight, style, _ in base.WEIGHTS:
+            location = {"Weight": axis.map_forward(weight), OPTICAL_AXIS: family["interOpsz"]}
+            name = style if family_key == "normal" else f"Display {style}"
+            path = base._final_ttf_path(family, style)
+            space.addSourceDescriptor(name=name, path=path, location=location)
+            space.addInstanceDescriptor(familyName=FAMILY, styleName=name, location=location)
     return space
 
 
@@ -117,7 +124,7 @@ def build_font(out, *, mapped=False):
 
 def axis_check(font):
     axes = [(a.axisTag, a.minValue, a.defaultValue, a.maxValue) for a in font["fvar"].axes]
-    if axes != [("wght", 100, 400, 800)] or "gvar" not in font:
+    if axes != [("wght", 100, 400, 800), ("opsz", TEXT, TEXT, DISPLAY)] or "gvar" not in font:
         raise ValueError(f"Unexpected variation data: {axes}")
 
 
@@ -127,9 +134,11 @@ def verify_font(path):
         cmap = font.getBestCmap()
         for char in "Aか日":
             name = cmap[ord(char)]
-            if not font["gvar"].variations[name]:
-                raise ValueError(f"Missing weight deltas: {char}")
-        print(f"{path.name}: {len(cmap)} codepoints, wght 100–800")
+            layers = font["gvar"].variations[name]
+            for tag in ("wght", "opsz"):
+                if not any(set(layer.axes) == {tag} for layer in layers):
+                    raise ValueError(f"Missing {tag} deltas: {char}")
+        print(f"{path.name}: {len(cmap)} codepoints, wght 100–800, opsz {TEXT}–{DISPLAY}")
 
 
 if __name__ == "__main__":
