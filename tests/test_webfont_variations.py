@@ -146,3 +146,21 @@ def test_optical_and_cross_axis_tuples_survive_weight_rebasing(linearize):
             before, after = _delta(original, t, size), _delta(result, t, size)
             assert after[6:] == pytest.approx(before[6:])
             assert after[:6] == pytest.approx(before[:6], abs=3 if linearize else .5)
+
+
+def test_inter_refit_keeps_width_alternates_at_text_and_display_masters():
+    from webfont.inter import _model, _refit, weight_map
+
+    _, peaks = weight_map()
+    original = _layers()
+    optical = {"opsz": (0, 1, 1)}
+    original.append(TupleVariation(optical, [(7, -3)] * 7))
+    original.append(TupleVariation({**original[1].axes, **optical}, [(3, 2)] * 7))
+    locations, model = _model(peaks)
+    layers = _refit(original, locations, model)
+    result = _rebase(layers, bounds=(peaks[100], peaks[800]), linearize=False)
+    assert result is not layers
+    for old, new in zip(locations, model.origLocations, strict=True):
+        before = _delta(original, old["wght"], old["opsz"])
+        after = _delta(result, new.get("wght", 0), new.get("opsz", 0))
+        assert after == pytest.approx(before, abs=1, rel=0)

@@ -16,6 +16,7 @@ from typing import Iterable, NamedTuple
 
 from fontTools import subset
 from parallel import deferred_signals, run_parallel
+from webfont.inter import QUOTE_ALIASES, use_native_inter
 from webfont.variations import rebase_variations
 
 logging.getLogger("fontTools.ttLib.tables.otTables").setLevel(logging.ERROR)
@@ -204,16 +205,17 @@ def build_woff2_subset(task: SubsetTask) -> None:
         options.layout_features = sorted(layout_tags(font) - LITE_FEATURES_TO_DROP)
         options.drop_tables.extend(sorted(LITE_TABLES_TO_DROP))
     subsetter = subset.Subsetter(options=options)
-    subsetter.populate(unicodes=sorted(set(task.codepoints)))
+    points = set(task.codepoints)
+    if task.latin:
+        points.update(QUOTE_ALIASES)
+    subsetter.populate(unicodes=sorted(points))
     subsetter.subset(font)
     if task.rebase:
         if "avar" not in font or font["head"].unitsPerEm != 2048:
             raise ValueError("Expected mapped 2048 UPM font for non-Latin subsets")
         rebase_variations(font)
     elif task.latin:
-        # Changing ordinary Latin outlines can change hinted widths even when
-        # HVAR and kerning are identical. Keep the desktop axis and those outlines.
-        rebase_variations(font, preserve=_protected_latin_glyphs(font), linearize=False)
+        use_native_inter(font, options, _protected_latin_glyphs(font))
     out_path = Path(task.target)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     subset.save_font(font, str(out_path), options)

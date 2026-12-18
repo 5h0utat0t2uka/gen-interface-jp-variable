@@ -9,12 +9,12 @@ dependencies = [
     "ofl-font-baker>=0.4.11",
     "fonttools>=4.67.0",
     "brotli>=1.2.1",
+    "uharfbuzz>=0.57.0",
 ]
 
 [project.optional-dependencies]
 dev = [
     "pytest>=9.1.1",
-    "uharfbuzz>=0.57.0",
 ]
 
 [tool.pytest.ini_options]
