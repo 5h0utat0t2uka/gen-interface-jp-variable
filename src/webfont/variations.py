@@ -96,3 +96,15 @@ def rebase_variations(font, *, preserve=frozenset(), linearize=True, bounds=(-1,
         right, heavy = right_side
         optical = [layer for layer in variations[name] if "opsz" in layer.axes]
         variations[name] = left + right + thin + heavy + optical
+
+
+def compact_metrics(font):
+    """Give metric-only tuples one shared set of four explicit phantom points."""
+    for variations in font["gvar"].variations.values():
+        for layer in variations:
+            coords = layer.coordinates
+            if not coords or any(p not in (None, (0, 0)) for p in coords[:-4]):
+                continue
+            # IUP infers zero on untouched contours and on omitted phantoms.
+            # Leave all nonzero metrics on their original axis supports.
+            layer.coordinates = [None] * (len(coords) - 4) + [p or (0, 0) for p in coords[-4:]]

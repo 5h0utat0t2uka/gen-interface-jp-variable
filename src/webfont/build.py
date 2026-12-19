@@ -9,15 +9,15 @@ import math
 import re
 import sys
 import tempfile
-from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable, NamedTuple
 
 from fontTools import subset
 from parallel import deferred_signals, run_parallel
+from webfont.coverage import include_selectors, reachable, references, trim_references
 from webfont.inter import QUOTE_ALIASES, use_native_inter
-from webfont.variations import rebase_variations
+from webfont.variations import compact_metrics, rebase_variations
 from webfont.kanji import encode_kanji_subset
 
 logging.getLogger("fontTools.ttLib.tables.otTables").setLevel(logging.ERROR)
@@ -183,24 +183,16 @@ class SubsetTask(NamedTuple):
     rebase: bool
     lite: bool = False
     latin: bool = False
+    kana: bool = False
 
 
-def _protected_latin_glyphs(font) -> set[str]:
-    """Keep everything reachable without explicit alternate or width selection."""
-    # Work on the small, already subset font. Let fontTools follow contextual
-    # substitutions, ligatures and composite components, including shared ones.
-    # The copy is only for analysis: all features remain in the shipped font.
-    protected = deepcopy(font)
-    options = subset.Options()
-    options.layout_features = sorted(layout_tags(font) - {"aalt", "fwid", "hwid"})
-    subsetter = subset.Subsetter(options=options)
-    subsetter.populate(unicodes=font.getBestCmap())
-    subsetter.subset(protected)
-    return set(protected.getGlyphOrder())
+def _protected_latin_glyphs(font):
+    return reachable(font, set(font.getBestCmap()), layout_tags(font) - {"aalt", "fwid", "hwid"})
 
 
 def build_woff2_subset(task: SubsetTask) -> None:
     options = _subset_options()
+    options.glyph_names = task.rebase or task.latin
     font = subset.load_font(task.source, options)
     if task.lite:
         options.layout_features = sorted(layout_tags(font) - LITE_FEATURES_TO_DROP)
@@ -209,18 +201,26 @@ def build_woff2_subset(task: SubsetTask) -> None:
     points = set(task.codepoints)
     if task.latin:
         points.update(QUOTE_ALIASES)
-    subsetter.populate(unicodes=sorted(points))
+    if task.latin or task.rebase:
+        points = include_selectors(font, points)
+    subsetter.populate(unicodes=sorted(points | references(points) if task.rebase else points))
     subsetter.subset(font)
     if task.rebase:
         if "avar" not in font or font["head"].unitsPerEm != 2048:
             raise ValueError("Expected mapped 2048 UPM font for non-Latin subsets")
+        trim_references(font, points, layout_tags(font), options)
         rebase_variations(font)
+        compact_metrics(font)
     elif task.latin:
         use_native_inter(font, options, _protected_latin_glyphs(font))
     out_path = Path(task.target)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     if task.rebase:
-        out_path.write_bytes(encode_kanji_subset(font, options))
+        discretionary = set()
+        if task.kana and not task.lite:
+            protected = reachable(font, points | references(points), layout_tags(font) - {"dlig"})
+            discretionary = set(font.getGlyphOrder()) - protected
+        out_path.write_bytes(encode_kanji_subset(font, options, discretionary=discretionary))
     else:
         subset.save_font(font, str(out_path), options)
 

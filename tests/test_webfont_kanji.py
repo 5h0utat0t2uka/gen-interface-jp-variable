@@ -95,3 +95,20 @@ def test_detect_regular_outline_change_even_with_identical_advances(synthetic_tt
     glyph.coordinates[1] = (998, 0)
     with pytest.raises(ValueError, match="Regular outline mismatch U\\+4E00"):
         check_metrics(source, synthetic_ttf, [0x4E00], lite=True, desktop=source)
+
+
+def test_only_discretionary_kana_outlines_are_rounded(synthetic_ttf, monkeypatch):
+    font = synthetic_ttf
+    ordinary, optional = "uni3042", "uni3031.vert"
+    layers = {n: [_layer(-1), _layer()] for n in (ordinary, optional)}
+    layers["uni4E00"] = []
+    font["gvar"] = SimpleNamespace(variations=layers)
+    monkeypatch.setattr(kanji, "_encode", lambda *_: b"")
+    monkeypatch.setattr(kanji, "_exact_iup", lambda *_: False)
+    kanji.encode_kanji_subset(font, None, discretionary={optional})
+    for baseline, alternate in zip(layers[ordinary], layers[optional], strict=True):
+        assert baseline.coordinates == _layer().coordinates
+        assert alternate.coordinates[-4:] == _PHANTOM
+        for source, result in zip(baseline.coordinates[:-4], alternate.coordinates[:-4], strict=True):
+            assert source != result
+            assert max(abs(x - y) for x, y in zip(source, result, strict=True)) == 1

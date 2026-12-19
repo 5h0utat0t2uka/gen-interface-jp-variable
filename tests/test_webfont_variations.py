@@ -164,3 +164,22 @@ def test_inter_refit_keeps_width_alternates_at_text_and_display_masters():
         before = _delta(original, old["wght"], old["opsz"])
         after = _delta(result, new.get("wght", 0), new.get("opsz", 0))
         assert after == pytest.approx(before, abs=1, rel=0)
+
+
+def test_compact_metrics_keeps_all_four_phantoms_and_moving_outlines():
+    from types import SimpleNamespace
+
+    from fontTools.varLib.iup import iup_delta
+    from webfont.variations import compact_metrics
+
+    coords = [(0, 0), (100, 0), (50, 50)] + [(0, 0)] * 4
+    dense = [(0, 0)] * 3 + [(1, 0), (0, 0), (0, 1), (0, -17)]
+    moving = [(7, 0)] + dense[1:]
+    layers = [SimpleNamespace(coordinates=pts.copy()) for pts in
+              (dense, [None] * 3 + [(1, 0), None, (0, 1), (0, -17)], moving)]
+    font = {"gvar": SimpleNamespace(variations={"uni3042": layers})}
+    compact_metrics(font)
+    for layer in layers[:2]:
+        assert layer.coordinates == [None] * 3 + dense[-4:]
+        assert iup_delta(layer.coordinates, coords, [2]) == dense
+    assert layers[-1].coordinates == moving

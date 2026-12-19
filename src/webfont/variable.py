@@ -4,7 +4,9 @@ from fontTools.unicodedata import mirrored
 
 from variable.build import FAMILY, axis_check, licenses, verify_font
 from webfont import build as web
-from webfont.inter import LATIN_BOUNDS, QUOTE_ALIASES
+from webfont.calibrate import LATIN_BOUNDS
+from webfont.coverage import check_coverage, references, variation_sequences
+from webfont.inter import QUOTE_ALIASES
 from webfont.strategy import build_subset_plan
 
 
@@ -35,7 +37,8 @@ def entries(path, out, *, mapped_path=None, reference=False, lite=False):
             raise ValueError("Missing mapped web font")
         source = mapped_path if rebase else path
         yield web.SubsetTask(str(source), str(out / url), group.codepoints, rebase, lite,
-                             latin=not reference and group.name == "latin"), css
+                             latin=not reference and group.name == "latin",
+                             kana=not reference and group.name == "kana-punctuation"), css
 
 
 def build_web(path, out, jobs, *, mapped_path=None, reference=False, lite=False):
@@ -66,7 +69,9 @@ def check(path, out, *, mapped_path=None, reference=False, lite=False):
         if desktop.face.unicodes != mapped.face.unicodes:
             raise ValueError("Mapped and desktop character sets differ")
     with TTFont(path) as font:
-        supported = set(font.getBestCmap())
+        original = font.getBestCmap()
+        supported = set(original)
+        sequences = variation_sequences(font)
     rules = []
     for task, rule in entries(path, out, mapped_path=mapped_path, reference=reference, lite=lite):
         target, points = task.target, task.codepoints
@@ -77,10 +82,15 @@ def check(path, out, *, mapped_path=None, reference=False, lite=False):
                 axis_check(font)
             if ("avar" in font) != (task.rebase or task.latin):
                 raise ValueError(f"Unexpected weight mapping: {target}")
-            expected = set(points).union(QUOTE_ALIASES) if task.latin else points
+            expected = set(points)
+            if task.latin:
+                expected.update(QUOTE_ALIASES)
+            elif task.rebase:
+                expected.update(references(points))
             if not check_subset_cmap(set(font.getBestCmap()), expected, supported):
                 raise ValueError(f"Subset cmap mismatch: {target}")
             if not reference:
+                check_coverage(font, original, sequences)
                 if lite:
                     unexpected = (web.layout_tags(font) & web.LITE_FEATURES_TO_DROP) | (
                         set(font.keys()) & web.LITE_TABLES_TO_DROP

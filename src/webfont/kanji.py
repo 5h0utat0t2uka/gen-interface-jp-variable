@@ -1,4 +1,4 @@
-"""Bounded compression of simple Han outlines in mapped web subsets."""
+"""Bounded compression of simple Han and discretionary ligature outlines."""
 
 from io import BytesIO
 
@@ -43,10 +43,10 @@ def _ramps(layers):
     return moving
 
 
-def _quantize(layer):
+def _quantize(layer, grid=GRID):
     # Round ties to even, symmetrically for negative and positive deltas.
     layer.coordinates[:-4] = [
-        (GRID * round(x / GRID), GRID * round(y / GRID))
+        (grid * round(x / grid), grid * round(y / grid))
         for x, y in layer.coordinates[:-4]
     ]
 
@@ -73,16 +73,21 @@ def _encode(font, options):
     return stream.getvalue()
 
 
-def encode_kanji_subset(font, options):
+def encode_kanji_subset(font, options, *, discretionary=frozenset()):
     """Choose by final WOFF2 bytes. Ties prefer the less modified encoding."""
     original = _encode(font, options)
     targets = {}
-    for name in _candidates(font):
+    # The kana subset also contains large optional ligatures. Only round
+    # their two linear ramps, and only by one unit. All outlines reachable
+    # without dlig, including vertical forms and components, are protected.
+    for name in sorted(set(_candidates(font)) | discretionary):
+        if font["glyf"][name].numberOfContours <= 0:
+            continue
         layers = font["gvar"].variations[name]
         ramps = _ramps(layers)
         if ramps:
             for layer in ramps:
-                _quantize(layer)
+                _quantize(layer, 2 if name in discretionary else GRID)
             targets[name] = layers
     if not targets:
         return original

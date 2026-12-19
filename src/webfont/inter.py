@@ -1,8 +1,4 @@
 """Use native Inter 4.1 data in the shared Latin web subset."""
-from math import ceil, floor
-from pathlib import Path
-
-import uharfbuzz as hb
 from fontTools import subset
 from fontTools.misc.fixedTools import floatToFixedToFloat
 from fontTools.misc.roundTools import otRound
@@ -14,44 +10,14 @@ from fontTools.varLib.varStore import (
     NO_VARIATION_INDEX, Object_collect_device_varidxes, OnlineVarStoreBuilder, VarStoreInstancer,
 )
 
-from font.build import INTER_VARIABLE, INTER_VARIABLE_EDGE_WEIGHTS, WEIGHTS
+from font.build import INTER_VARIABLE, WEIGHTS
+from webfont.calibrate import LATIN_BOUNDS, inter_weight, weight_map
 from webfont.variations import rebase_variations
-
-# avar v1 requires (-1,-1) and (1,1). Leave one unit outside each CSS
-# endpoint so 100 and 800 can land *inside* Inter's original design space.
-LATIN_BOUNDS = (99, 400, 801)
-_GRID = 1 << 14
 
 # Inter assigns the same outlines to these modifier letters and the closing
 # quotes. Dropping the aliases can change quote rasterization in Chromium.
 # Only the internal cmap needs them. CSS keeps each character in one range.
 QUOTE_ALIASES = {0x02BC: 0x2019, 0x02EE: 0x201D}
-
-
-def inter_weight(weight):
-    """Interpolate between the two adjusted extremes and their neighbours."""
-    thin = INTER_VARIABLE_EDGE_WEIGHTS["Thin"]["wght"]
-    bold = INTER_VARIABLE_EDGE_WEIGHTS["ExtraBold"]["wght"]
-    if weight < 200:
-        return thin + (weight - 100) * (200 - thin) / 100
-    if weight > 700:
-        return 700 + (weight - 700) * (bold - 700) / 100
-    return weight
-
-
-def weight_map():
-    """Bracket each integer CSS weight on the F2DOT14 grid."""
-    source = hb.Font(hb.Face(Path(INTER_VARIABLE).read_bytes()))
-    low, default, high = LATIN_BOUNDS
-    mapping = {-1: -1, 1: 1}
-    peaks = {}
-    for weight in range(100, 801):
-        source.set_variations({"wght": inter_weight(weight)})
-        target = source.get_var_coords_normalized()[1]  # Inter order: opsz, wght
-        x = (weight - default) * _GRID / (default - low if weight < default else high - default)
-        mapping[floor(x) / _GRID] = mapping[ceil(x) / _GRID] = target
-        peaks[weight] = target
-    return mapping, peaks
 
 
 def _prepare_inter(inter, font, options):
