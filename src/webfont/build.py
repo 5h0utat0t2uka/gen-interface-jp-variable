@@ -17,6 +17,7 @@ from typing import Iterable, NamedTuple
 from fontTools import subset
 from parallel import deferred_signals, run_parallel
 from webfont.variations import rebase_variations
+from webfont.kanji import encode_kanji_subset
 
 logging.getLogger("fontTools.ttLib.tables.otTables").setLevel(logging.ERROR)
 
@@ -216,7 +217,10 @@ def build_woff2_subset(task: SubsetTask) -> None:
         rebase_variations(font, preserve=_protected_latin_glyphs(font), linearize=False)
     out_path = Path(task.target)
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    subset.save_font(font, str(out_path), options)
+    if task.rebase:
+        out_path.write_bytes(encode_kanji_subset(font, options))
+    else:
+        subset.save_font(font, str(out_path), options)
 
 
 def _run_subset_worker(tasks_path: Path) -> None:
