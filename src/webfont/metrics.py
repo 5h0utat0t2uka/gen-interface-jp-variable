@@ -22,6 +22,16 @@ _LATIN_FEATURES = (
 )
 
 
+def _check_regular(source, web, src_gid, web_gid, cp, location):
+    from fontTools.pens.recordingPen import RecordingPen
+
+    before, after = RecordingPen(), RecordingPen()
+    source.draw_glyph_with_pen(src_gid, before)
+    web.draw_glyph_with_pen(web_gid, after)
+    if before.value != after.value:
+        raise ValueError(f"Regular outline mismatch U+{cp:04X} at {location}")
+
+
 def _positions(font, text, features):
     buffer = hb.Buffer()
     buffer.add_str(text)
@@ -70,6 +80,8 @@ def check_metrics(source, subset, points, *, lite=False, desktop=None):
             # Subsetting must be exact against its own source. The change of
             # design coordinates can move integer rounding by one font unit.
             if desktop is not None:
+                if weight == 400:
+                    _check_regular(source, web, src_gid, web_gid, cp, location)
                 gid = desktop.get_nominal_glyph(cp)
                 if abs(desktop.get_glyph_h_advance(gid) - actual) > 1:
                     raise ValueError(f"Desktop advance mismatch U+{cp:04X} at {location}")
