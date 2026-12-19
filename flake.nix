@@ -98,12 +98,22 @@
               --reference ${webfont} --webfont ${webfont-lite} \
               --samples ${./benchmarks/samples.json} --output "$out/lite"
           '';
+          # Launch the host's browser at run time, outside the Nix build sandbox.
+          browserSource = lib.fileset.toSource { root = ./.; fileset = ./benchmarks; };
+          browser-benchmark = pkgs.writeShellApplication {
+            name = "browser-benchmark";
+            text = ''
+              export PYTHONPATH=${browserSource}
+              exec ${env}/bin/python -P -m benchmarks.browser \
+                --webfont ${webfont} --lite ${webfont-lite} "$@"
+            '';
+          };
           release = pkgs.runCommand "gen-interface-jp-variable-release" { } ''
             ${pkgs.python313}/bin/python ${./scripts/package_release.py} ${variable} ${webfont} ${webfont-lite} "$out"
           '';
         in {
           packages = {
-            inherit variable webfont webfont-lite release benchmark;
+            inherit variable webfont webfont-lite release benchmark browser-benchmark;
             webfont-reference = reference;
             default = webfont;
           };

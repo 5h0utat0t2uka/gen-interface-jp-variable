@@ -174,6 +174,37 @@ cat result-benchmark/lite/benchmark.md
 両方式で文字範囲が異なる場合は比較を中止します。未収録の文字はフォールバック先の通信量を含めず、別途表示します。
 実際の通信量はブラウザの文字選択、キャッシュ、配信時の CSS の結合・圧縮で変わります。HTTP ヘッダー、遅延、描画時間は測定していません。
 
+### ブラウザでの実測
+
+[計測ツール](../benchmarks/browser.py) は `127.0.0.1` の一時 HTTP サーバーから通常版と Lite 版を配信し、[計測ページ](../benchmarks/measure.js) で実際の読み込みと描画を記録します。フォントと計測環境は Nix で用意し、ブラウザは端末にインストールされているものを起動します。
+
+```sh
+# macOS の Safari で記事を開き、再訪後にフォームへ移動する
+nix run .#browser-benchmark -- --browser safari --sample 記事本文 --next-sample 入力フォーム
+
+# 共有帯域を 1.6 Mbit/s に制限し、各応答に 50 ms の遅延を追加する
+nix run .#browser-benchmark -- --browser chromium --sample 記事本文 --runs 5 \
+  --kbps 1600 --latency-ms 50 --output dist/slow
+
+# 比較用の Web フォントも含めて計測する
+nix build .#webfont-reference -o result-reference
+nix run .#browser-benchmark -- --browser firefox --reference result-reference
+```
+
+- `chromium` と `firefox` は一時プロファイルでヘッドレス実行します。`--executable` でブラウザの実行ファイルを指定できます。`safari` は macOS の Safari を開き、`manual` は同じ端末のブラウザで開く URL を表示します。測定中はタブを前面に保ち、操作を控えてください。1 ページの制限時間は `--timeout` で変更できます（既定 90 秒）。
+- `--sample` は複数指定でき、省略時は全サンプルを使います。`--samples` で下記の JSON を指定できます。表示は 18 px、ウェイト 400、`opsz` 14、本文幅は最大 720 px です。
+- 各版・文面・試行で CSS と WOFF2 の URL を変えます。初回（`cold`）のあと、同じ URL で再訪（`repeat`）し、異なる `--next-sample` があればキャッシュを共有したまま次の文面（`next`）を読み込みます。試行ごとにブラウザのプロセスや OS のキャッシュは初期化しません。
+
+`dist/browser/browser.md` は各条件の中央値、`browser.json` は各試行と中央値を収録します。既定は 3 回です。同じブラウザ、表示領域、回線設定で比べてください。
+
+| 指標 | 読み方 |
+| --- | --- |
+| WOFF2 件数・転送量 | サーバーで数えた取得件数と CSS・WOFF2 の応答本体の合計。CSS はブラウザが対応していれば Brotli 品質 5。HTML とヘッダーは含みません。遅延と共有帯域は HTTP/1.1 上で CSS・WOFF2 の送信を制御する近似です。 |
+| Ready | ナビゲーション開始から [`document.fonts.ready`](https://developer.mozilla.org/en-US/docs/Web/API/FontFaceSet/ready) の解決まで。CSS の取得やレイアウトも含みます。 |
+| FCP・LCP・CLS | 最初のコンテンツ描画、最大要素の描画、レイアウトのずれ。Ready 後に描画を 2 フレームと 350 ms 待って観測を終了します。初期表示の参考値で、実サイトでの利用中の変動までは含みません。未取得は JSON で `null`、表では「—」です。 |
+| 注意 | 未収録文字や推定との差があった試行数。JSON の `unsupported`、`missing_cold`、`unexpected` で確認できます。フォントの読み込み失敗やタイムアウトは計測エラーになります。 |
+| その他の JSON 項目 | ブラウザ情報、表示領域、行幅、高さ、[リソースごとの時間と転送量](https://developer.mozilla.org/en-US/docs/Web/API/PerformanceResourceTiming/transferSize) を保存します。`browser_pss_kib` は Linux で取得できた場合のブラウザと子プロセス全体の PSS（KiB）です。フォント以外の使用量も含みます。 |
+
 ### 独自の文面を使う
 
 UTF-8 の JSON オブジェクトで、サンプル名と表示テキストを指定します。例として `my-samples.json` に次の内容を保存します。
@@ -241,7 +272,7 @@ GitHub Actions と Nix はそれぞれ 1 グループ、uv はマイナー・パ
 [CI](../.github/workflows/ci.yml) は `main` への push、`main` 宛てのプルリクエスト、手動実行、リリースタグの push で動作します。
 現在は Linux（`ubuntu-24.04`）でテストとビルドを行い、配布ファイルを `fonts` アーティファクトとして 7 日間保存します。
 macOS のジョブはランナーの割り当てが安定するまで一時停止しています。再開するには `ci.yml` の `matrix.os` にある `- macos-26` のコメントを外します。
-Linux ではベンチマークも実行します。結果はジョブのサマリーに表示され、Markdown と JSON を `benchmark` アーティファクトから 7 日間取得できます。
+Linux では静的な比較に加え、Chromium 系と Firefox で英語・記事本文から入力フォームまでの計測を各 1 回実行します。読み込み失敗は検出し、時間のしきい値は設けません。結果はジョブのサマリーに表示され、Markdown と JSON を `benchmark` アーティファクトから 7 日間取得できます。ブラウザ別の結果は `browser/` にあります。
 手動実行では成果物の確認まで行えます。
 
 新しいバージョンを公開する手順は次のとおりです。

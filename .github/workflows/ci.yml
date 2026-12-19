@@ -56,12 +56,23 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           nix build .#benchmark --no-update-lock-file -o result-benchmark
-          mkdir -p dist/benchmark
+          mkdir -p dist/benchmark/browser
           cp -R result-benchmark/. dist/benchmark/
           echo '### Reference → Standard' >> "$GITHUB_STEP_SUMMARY"
           cat dist/benchmark/benchmark.md >> "$GITHUB_STEP_SUMMARY"
           echo '### Standard → Lite' >> "$GITHUB_STEP_SUMMARY"
           cat dist/benchmark/lite/benchmark.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Measure cold, repeat and cross-page font loads
+        if: runner.os == 'Linux'
+        run: |
+          for browser in chromium firefox; do
+            output="dist/benchmark/browser/$browser"
+            nix run .#browser-benchmark --no-update-lock-file -- \
+              --browser "$browser" --sample English --sample 記事本文 \
+              --next-sample 入力フォーム --runs 1 --output "$output"
+            cat "$output/browser.md" >> "$GITHUB_STEP_SUMMARY"
+          done
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: runner.os == 'Linux'
