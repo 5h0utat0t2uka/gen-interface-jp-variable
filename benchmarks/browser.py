@@ -6,10 +6,8 @@ from collections import defaultdict
 from contextlib import contextmanager
 from dataclasses import dataclass
 import html
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
-import queue
 import re
 import secrets
 import shutil
@@ -17,17 +15,14 @@ import statistics
 import subprocess
 import sys
 import tempfile
-import threading
-import time
-
-import brotli
 
 from benchmarks.benchmark import load_bundle
+from benchmarks.transport import certificate_for, receive, send, serve, trust_flags
 
 HERE = Path(__file__).resolve().parent
 JS = (HERE / "measure.js").read_text(encoding="utf-8")
 METRICS = ("woff2_requests", "body_bytes", "fonts_ready_ms", "fcp_ms", "lcp_ms", "cls",
-           "browser_pss_kib", "loaded_faces", "height_px")
+           "browser_pss_kib", "loaded_faces", "height_px", "asset_connections")
 
 
 @dataclass(frozen=True)
@@ -53,29 +48,6 @@ def schedule(bundles, labels, repeats, next_sample):
                     yield Visit(bundle, label, next_sample, run, "next", namespace)
 
 
-class Link:
-    """One shared byte budget across concurrent CSS and WOFF2 responses."""
-
-    def __init__(self, latency_ms, kbps):
-        self.delay = latency_ms / 1000
-        self.rate = kbps * 1000 / 8
-        self.available = 0
-        self.lock = threading.Lock()
-
-    def send(self, stream, body):
-        time.sleep(self.delay)
-        if not self.rate:
-            stream.write(body)
-            return
-        for start in range(0, len(body), 8192):
-            chunk = body[start:start + 8192]
-            with self.lock:
-                finish = max(time.monotonic(), self.available) + len(chunk) / self.rate
-                self.available = finish
-            time.sleep(max(0, finish - time.monotonic()))
-            stream.write(chunk)
-
-
 def page(text, assets):
     # The sample is text, never script or markup. Keep the paint target isolated.
     return f"""<!doctype html><html lang="ja"><meta charset="utf-8">
@@ -88,105 +60,8 @@ font-kerning:normal;font-optical-sizing:none;font-variation-settings:"opsz" 14}}
 <script>{JS}</script><article id="sample">{html.escape(text)}</article></html>""".encode()
 
 
-def assets_for(directory, bundle):
-    # Only serve the exact paths accepted by load_bundle. Preload outside timed visits.
-    return {"variable.css": brotli.compress(bundle.css, quality=5),
-            **{name: (directory / name).read_bytes() for name in bundle.sizes}}
-
-
-class Handler(BaseHTTPRequestHandler):
-    protocol_version = "HTTP/1.1"
-    disable_nagle_algorithm = True
-
-    def log_message(self, *args):
-        pass  # The random URL is a capability. Do not log it or the sample.
-
-    def respond(self, body, mime, *, asset=False, compressed=False):
-        self.send_response(200)
-        self.send_header("Content-Type", mime)
-        self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "public,max-age=3600,immutable" if asset else "no-store")
-        self.send_header("X-Content-Type-Options", "nosniff")
-        if mime == "text/css":
-            self.send_header("Vary", "Accept-Encoding")
-        if compressed:
-            self.send_header("Content-Encoding", "br")
-        if mime.startswith("text/html"):
-            self.send_header("Content-Security-Policy",
-                             "default-src 'none'; style-src 'self' 'unsafe-inline'; "
-                             "script-src 'unsafe-inline'; font-src 'self'; img-src data:; "
-                             "connect-src 'self'; base-uri 'none'; frame-ancestors 'none'")
-        self.end_headers()
-        if asset:
-            self.server.link.send(self.wfile, body)
-        else:
-            self.wfile.write(body)
-
-    def do_GET(self):
-        server = self.server
-        if self.headers.get("Host") != server.host:
-            return self.send_error(403)
-        if self.path == server.path:
-            return self.respond(page(server.text, server.prefix), "text/html; charset=utf-8")
-        if not self.path.startswith(server.prefix):
-            return self.send_error(404)
-        key = self.path[len(server.prefix):]
-        if key not in server.assets:
-            return self.send_error(404)
-        body = server.assets[key]
-        css = key == "variable.css"
-        compressed = css and "br" in (s.strip() for s in self.headers.get("Accept-Encoding", "").split(","))
-        if css and not compressed:
-            body = brotli.decompress(body)
-        # Record actual server responses, including repeated or unexpected requests.
-        server.sent.append((key, len(body)))
-        self.respond(body, "text/css" if css else "font/woff2", asset=True, compressed=compressed)
-
-    def do_POST(self):
-        server = self.server
-        if (self.path != server.path or self.headers.get("Host") != server.host
-                or self.headers.get("Origin") != server.origin
-                or self.headers.get_content_type() != "application/json"):
-            return self.send_error(403)
-        try:
-            size = int(self.headers.get("Content-Length", 0))
-            if not 0 < size <= 2_000_000:
-                return self.send_error(413)
-            result = json.loads(self.rfile.read(size))
-            if not isinstance(result, dict):
-                return self.send_error(400)
-        except ValueError:
-            return self.send_error(400)
-        server.reports.put(result)
-        # The driver inspects this visit before permitting the next navigation.
-        next_path = server.resume.get(timeout=30)
-        self.respond(json.dumps({"next": next_path}).encode(), "application/json")
-        if not next_path:
-            server.finished.set()
-
-
-class Server(ThreadingHTTPServer):
-    request_queue_size = 64
-
-    def __init__(self, link):
-        super().__init__(("127.0.0.1", 0), Handler)
-        self.link = link
-        self.host = f"127.0.0.1:{self.server_port}"
-        self.origin = f"http://{self.host}"
-        self.root = "/" + secrets.token_urlsafe(24)
-        self.reports = queue.Queue()
-        self.resume = queue.Queue()
-        self.finished = threading.Event()
-
-    def prepare(self, visit, text, assets):
-        self.path = f"{self.root}/{visit.namespace}/{visit.cache}"
-        self.prefix = f"{self.root}/{visit.namespace}/assets/"
-        self.text, self.assets, self.sent = text, assets, []
-        return self.path
-
-
 @contextmanager
-def launch(browser, executable, url):
+def launch(browser, executable, url, certificate):
     if browser in ("manual", "safari"):
         if browser == "safari":
             subprocess.run(["open", "-a", "Safari", url], check=True)
@@ -203,6 +78,7 @@ def launch(browser, executable, url):
                   "--window-size=1280,900", f"--user-data-dir={profile}"] if browser == "chromium"
                  else ["--headless", "--no-remote", "--profile", profile, "--width", "1280",
                        "--height", "900"])
+        flags.extend(trust_flags(browser, profile, certificate))
         with subprocess.Popen([binary, *flags, url]) as proc:
             try:
                 yield proc
@@ -267,49 +143,57 @@ def measured_row(visit, result, sent, bundle, text, proc):
     }
 
 
+def validate_protocol(expected, message):
+    """Check server negotiation and any protocol exposed by Resource Timing."""
+    if message["protocol"] != expected:
+        raise RuntimeError(f"Expected {expected}, served {message['protocol']}")
+    result = message["result"]
+    observed = [result.get("navigation_protocol")]
+    observed.extend(r.get("next_hop_protocol") for r in result.get("resources", []))
+    # Cached resources and privacy settings can leave the field empty.
+    for protocol in observed:
+        if protocol and protocol != expected:
+            raise RuntimeError(f"Expected {expected}, browser reported {protocol}")
+
+
 def run(args, directories, samples):
     bundles = {key: load_bundle(path) for key, path in directories.items()}
     if any(b.urls.keys() != bundles["standard"].urls.keys() for b in bundles.values()):
         raise ValueError("All compared bundles must cover the same characters")
-    assets = {k: assets_for(directory, bundles[k]) for k, directory in directories.items()}
     visits = list(schedule(bundles, args.sample or samples.keys(), args.runs, args.next_sample))
-    rows = []
-    with Server(Link(args.latency_ms, args.kbps)) as server:
-        def prepare(visit):
-            return server.prepare(visit, samples[visit.sample], assets[visit.bundle])
+    root = "/" + secrets.token_urlsafe(24)
 
-        url = server.origin + prepare(visits[0])
-        thread = threading.Thread(target=server.serve_forever, daemon=True)
-        thread.start()
-        try:
-            with launch(args.browser, args.executable, url) as proc:
+    def prepare(visit):
+        prefix = f"{root}/{visit.namespace}/assets/"
+        return dict(path=f"{root}/{visit.namespace}/{visit.cache}", prefix=prefix,
+                    bundle=visit.bundle, html=page(samples[visit.sample], prefix).decode())
+
+    first = prepare(visits[0])
+    config = dict(protocol=args.protocol, first=first, latency=args.latency_ms, kbps=args.kbps,
+                  bundles={k: dict(directory=str(path.resolve()), files=list(bundles[k].sizes))
+                           for k, path in directories.items()})
+    rows = []
+    with certificate_for(args) as certificate:
+        if certificate:
+            config.update(cert=str(certificate.cert), key=str(certificate.key))
+        with serve(config) as (origin, server, messages):
+            url = origin + first["path"]
+            with launch(args.browser, args.executable, url, certificate) as proc:
                 for index, visit in enumerate(visits):
-                    deadline = time.monotonic() + args.timeout
-                    while True:
-                        try:
-                            result = server.reports.get(timeout=0.5)
-                            break
-                        except queue.Empty:
-                            if proc and proc.poll() is not None:
-                                raise RuntimeError(f"Browser exited with code {proc.returncode}")
-                            if time.monotonic() >= deadline:
-                                raise TimeoutError(f"No result for {visit.bundle}/{visit.sample}")
-                    next_path = None
-                    try:
-                        row = measured_row(visit, result, server.sent, bundles[visit.bundle],
-                                           samples[visit.sample], proc)
-                        rows.append(row)
-                        print(f"[{index + 1}/{len(visits)}] {visit.bundle} {visit.sample} {visit.cache} "
-                              f"{row['body_bytes']:,} B  {row['fonts_ready_ms']:.1f} ms", flush=True)
-                        if index + 1 < len(visits):
-                            next_path = prepare(visits[index + 1])
-                    finally:
-                        server.resume.put(next_path)
-                if not server.finished.wait(5):
+                    message = receive(messages, args.timeout, proc)
+                    validate_protocol(args.protocol, message)
+                    sent = [(item["file"], item["bytes"]) for item in message["sent"]]
+                    row = measured_row(visit, message["result"], sent, bundles[visit.bundle],
+                                       samples[visit.sample], proc)
+                    row.update(protocol=message["protocol"],
+                               asset_connections=len({s["connection"] for s in message["sent"]}))
+                    rows.append(row)
+                    print(f"[{index + 1}/{len(visits)}] {args.protocol} {visit.bundle} "
+                          f"{visit.sample} {visit.cache} {row['body_bytes']:,} B  "
+                          f"{row['fonts_ready_ms']:.1f} ms", flush=True)
+                    send(server, prepare(visits[index + 1]) if index + 1 < len(visits) else None)
+                if not receive(messages, 5).get("finished"):
                     raise RuntimeError("Missing final response")
-        finally:
-            server.shutdown()
-            thread.join()
     return rows
 
 
@@ -339,24 +223,24 @@ def markdown(report):
     lines = [
         "## ブラウザ実測",
         "",
-        f"{report['browser']} · {report['runs']} 回の中央値 · 追加遅延 {report['latency_ms']} ms · "
+        f"{report['browser']} · {report['protocol']} ({report['scheme']}) · {report['runs']} 回の中央値 · 追加遅延 {report['latency_ms']} ms · "
         + (f"共有帯域 {report['kbps']} kbit/s" if report["kbps"] else "帯域制限なし"),
         "",
-        "| 版 | サンプル | 訪問 | WOFF2 件数 | CSS + WOFF2 kB | Ready ms | FCP ms | LCP ms | CLS | 注意 |",
-        "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+        "| 版 | サンプル | 訪問 | 接続数 | WOFF2 件数 | CSS + WOFF2 kB | Ready ms | FCP ms | LCP ms | CLS | 注意 |",
+        "| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
     ]
     for r in report["median"]:
         title = label(r["sample"])
         if r["cache"] == "next":
             title = label(r["start_sample"]) + " → " + title
-        values = [r["bundle"], title, r["cache"], str(r["woff2_requests"]),
+        values = [r["bundle"], title, r["cache"], str(r["asset_connections"]), str(r["woff2_requests"]),
                   display(r["body_bytes"] / 1000), display(r["fonts_ready_ms"]),
                   display(r["fcp_ms"]), display(r["lcp_ms"]), display(r["cls"], 4),
                   str(r["warnings"])]
         lines.append("| " + " | ".join(values) + " |")
     lines.extend([
         "",
-        "転送量はサーバーが送った応答本体のみです。Ready はナビゲーション開始から "
+        "接続数は CSS・WOFF2 を送った接続の数、転送量は応答本体の合計です。Ready はナビゲーション開始から "
         "document.fonts.ready までの時間です。LCP と CLS は初期表示の観測期間に限ります。",
         "未取得値は — で示します。注意欄は未収録文字や想定と異なるリクエストがあった試行数です。",
         "ブラウザ、表示領域、行幅、メモリ、リクエストの詳細は browser.json に記録しています。",
@@ -376,6 +260,10 @@ def main():
     parser.add_argument("--browser", choices=("chromium", "firefox", "safari", "manual"),
                         default="safari" if sys.platform == "darwin" else "chromium")
     parser.add_argument("--executable", type=Path)
+    parser.add_argument("--protocol", choices=("h2", "http/1.1"),
+                        help="Default h2 for isolated browsers, http/1.1 for Safari/manual.")
+    parser.add_argument("--tls-cert", type=Path, help="Trusted PEM chain for 127.0.0.1")
+    parser.add_argument("--tls-key", type=Path, help="Matching PEM private key")
     parser.add_argument("--latency-ms", type=int, default=0)
     parser.add_argument("--kbps", type=int, default=0)
     parser.add_argument("--timeout", type=int, default=90, help="Seconds per navigation")
@@ -387,6 +275,13 @@ def main():
         parser.error("Safari requires macOS")
     if args.executable and args.browser not in {"chromium", "firefox"}:
         parser.error("--executable requires chromium or firefox")
+    isolated = args.browser in {"chromium", "firefox"}
+    if not args.protocol:
+        args.protocol = "h2" if isolated else "http/1.1"
+    if bool(args.tls_cert) != bool(args.tls_key):
+        parser.error("Supply --tls-cert and --tls-key together")
+    if args.protocol == "h2" and not isolated and not args.tls_cert:
+        parser.error("Safari/manual h2 requires a trusted --tls-cert and --tls-key for 127.0.0.1")
     samples = json.loads(args.samples.read_text(encoding="utf-8"))
     if not isinstance(samples, dict) or not samples or any(
         not k.strip() or not isinstance(v, str) or not v.strip() for k, v in samples.items()
@@ -404,7 +299,8 @@ def main():
     if args.reference:
         directories["reference"] = args.reference
     rows = run(args, directories, samples)
-    report = dict(browser=args.browser, runs=args.runs, latency_ms=args.latency_ms,
+    report = dict(browser=args.browser, protocol=args.protocol, runs=args.runs,
+                  scheme="https" if isolated or args.tls_cert else "http", latency_ms=args.latency_ms,
                   kbps=args.kbps, median=summarize(rows), visits=rows)
     args.output.mkdir(parents=True, exist_ok=True)
     (args.output / "browser.json").write_text(

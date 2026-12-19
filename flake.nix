@@ -100,8 +100,10 @@
           '';
           # Launch the host's browser at run time, outside the Nix build sandbox.
           browserSource = lib.fileset.toSource { root = ./.; fileset = ./benchmarks; };
+          browserTools = [ pkgs.nodejs_24 pkgs.openssl pkgs.nss.tools ];
           browser-benchmark = pkgs.writeShellApplication {
             name = "browser-benchmark";
+            runtimeInputs = browserTools;
             text = ''
               export PYTHONPATH=${browserSource}
               exec ${env}/bin/python -P -m benchmarks.browser \
@@ -128,6 +130,7 @@
             '';
             tests = build "tests" ''
               python -m pytest -q
+              ${pkgs.nodejs_24}/bin/node tests/test_server.mjs
               touch "$out"
             '';
             fonts-lite = build "verify-lite" ''
@@ -143,7 +146,7 @@
             '';
           };
           shell = pkgs.mkShell {
-            packages = [ env pkgs.uv ];
+            packages = [ env pkgs.uv ] ++ browserTools;
             PYTHON = "${env}/bin/python";
             UV_PYTHON = pythonSet.python.interpreter;
             UV_PYTHON_DOWNLOADS = "never";

@@ -176,15 +176,28 @@ cat result-benchmark/lite/benchmark.md
 
 ### ブラウザでの実測
 
-[計測ツール](../benchmarks/browser.py) は `127.0.0.1` の一時 HTTP サーバーから通常版と Lite 版を配信し、[計測ページ](../benchmarks/measure.js) で実際の読み込みと描画を記録します。フォントと計測環境は Nix で用意し、ブラウザは端末にインストールされているものを起動します。
+[計測ツール](../benchmarks/browser.py) は `127.0.0.1` の一時サーバーから通常版と Lite 版を配信し、[計測ページ](../benchmarks/measure.js) で実際の読み込みと描画を記録します。Nix がフォント、Python、Node.js、OpenSSL、NSS ツールを用意します。ブラウザは端末にインストールされているものを起動します。
+
+Chromium 系と Firefox の既定は **HTTP/2** です。`--protocol http/1.1` を選んでも同じサーバーと HTTPS を使います。
+実行ごとに有効期間 1 日のローカル証明書を作り、Chromium 系はその公開鍵だけを一時プロファイルで許可し、Firefox は一時プロファイルの NSS データベースに専用の発行元を登録します。OS や既存のプロファイルの信頼設定は変更しません。実行終了時に一時ファイルを削除します。
+
+Safari と手動計測の既定は平文の HTTP/1.1 です。HTTP/2 を使うときは、端末がすでに信頼している `127.0.0.1` 用の PEM 証明書チェーンと対応する秘密鍵を指定してください。ファイルをリポジトリや Nix ストアに入れる必要はありません。
 
 ```sh
 # macOS の Safari で記事を開き、再訪後にフォームへ移動する
 nix run .#browser-benchmark -- --browser safari --sample 記事本文 --next-sample 入力フォーム
 
-# 共有帯域を 1.6 Mbit/s に制限し、各応答に 50 ms の遅延を追加する
-nix run .#browser-benchmark -- --browser chromium --sample 記事本文 --runs 5 \
-  --kbps 1600 --latency-ms 50 --output dist/slow
+# 端末で信頼済みの証明書を使う場合
+nix run .#browser-benchmark -- --browser safari --protocol h2 \
+  --tls-cert "$HOME/.config/font-benchmark/loopback.pem" \
+  --tls-key "$HOME/.config/font-benchmark/loopback-key.pem" --sample 記事本文
+
+# 共有帯域を 1.6 Mbit/s に制限し、各応答に 50 ms の遅延を追加して比較する
+for protocol in h2 http/1.1; do
+  nix run .#browser-benchmark -- --browser chromium --protocol "$protocol" \
+    --sample 記事本文 --next-sample 入力フォーム --runs 5 \
+    --kbps 1600 --latency-ms 50 --output "dist/slow/${protocol%%/*}"
+done
 
 # 比較用の Web フォントも含めて計測する
 nix build .#webfont-reference -o result-reference
@@ -196,10 +209,13 @@ nix run .#browser-benchmark -- --browser firefox --reference result-reference
 - 各版・文面・試行で CSS と WOFF2 の URL を変えます。初回（`cold`）のあと、同じ URL で再訪（`repeat`）し、異なる `--next-sample` があればキャッシュを共有したまま次の文面（`next`）を読み込みます。試行ごとにブラウザのプロセスや OS のキャッシュは初期化しません。
 
 `dist/browser/browser.md` は各条件の中央値、`browser.json` は各試行と中央値を収録します。既定は 3 回です。同じブラウザ、表示領域、回線設定で比べてください。
+[配信サーバー](../benchmarks/server.mjs) は、開始前に CSS と WOFF2 をメモリに読み込み、試行ごとに URL を分離します。HTTPS では TLS の ALPN と HTTP のバージョンを照合し、HTTP/2 からのフォールバックは許可しません。
+ブラウザが報告した [`nextHopProtocol`](https://developer.mozilla.org/en-US/docs/Web/API/PerformanceResourceTiming/nextHopProtocol) は HTML の `navigation_protocol`、各 CSS・WOFF2 の `resources[].next_hop_protocol` に記録します。指定と一致しない場合は計測を中止します。キャッシュなどでブラウザが値を返さなかった場合は `null` とし、サーバーが確認した `protocol` と区別します。
 
 | 指標 | 読み方 |
 | --- | --- |
-| WOFF2 件数・転送量 | サーバーで数えた取得件数と CSS・WOFF2 の応答本体の合計。CSS はブラウザが対応していれば Brotli 品質 5。HTML とヘッダーは含みません。遅延と共有帯域は HTTP/1.1 上で CSS・WOFF2 の送信を制御する近似です。 |
+| 接続数 | その訪問で CSS・WOFF2 を送った接続の数（`asset_connections`）。キャッシュだけで表示できた場合は 0 です。 |
+| WOFF2 件数・転送量 | サーバーで数えた取得件数と CSS・WOFF2 の応答本体の合計。CSS はブラウザが対応していれば Brotli 品質 5。HTML とヘッダーは含みません。追加遅延は CSS・WOFF2 の各応答に適用し、全ストリームと接続で帯域を共有します。輻輳やパケット損失は再現しません。 |
 | Ready | ナビゲーション開始から [`document.fonts.ready`](https://developer.mozilla.org/en-US/docs/Web/API/FontFaceSet/ready) の解決まで。CSS の取得やレイアウトも含みます。 |
 | FCP・LCP・CLS | 最初のコンテンツ描画、最大要素の描画、レイアウトのずれ。Ready 後に描画を 2 フレームと 350 ms 待って観測を終了します。初期表示の参考値で、実サイトでの利用中の変動までは含みません。未取得は JSON で `null`、表では「—」です。 |
 | 注意 | 未収録文字や推定との差があった試行数。JSON の `unsupported`、`missing_cold`、`unexpected` で確認できます。フォントの読み込み失敗やタイムアウトは計測エラーになります。 |
@@ -272,7 +288,7 @@ GitHub Actions と Nix はそれぞれ 1 グループ、uv はマイナー・パ
 [CI](../.github/workflows/ci.yml) は `main` への push、`main` 宛てのプルリクエスト、手動実行、リリースタグの push で動作します。
 現在は Linux（`ubuntu-24.04`）でテストとビルドを行い、配布ファイルを `fonts` アーティファクトとして 7 日間保存します。
 macOS のジョブはランナーの割り当てが安定するまで一時停止しています。再開するには `ci.yml` の `matrix.os` にある `- macos-26` のコメントを外します。
-Linux では静的な比較に加え、Chromium 系と Firefox で英語・記事本文から入力フォームまでの計測を各 1 回実行します。読み込み失敗は検出し、時間のしきい値は設けません。結果はジョブのサマリーに表示され、Markdown と JSON を `benchmark` アーティファクトから 7 日間取得できます。ブラウザ別の結果は `browser/` にあります。
+Linux では静的な比較に加え、Chromium 系と Firefox で HTTP/2 と HTTP/1.1 の両方を使い、英語・記事本文から入力フォームまでの計測を各 1 回実行します。読み込み失敗は検出し、時間のしきい値は設けません。結果はジョブのサマリーに表示され、Markdown と JSON を `benchmark` アーティファクトから 7 日間取得できます。HTTP/2 の結果は `browser/<ブラウザ名>/`、HTTP/1.1 は `browser/http1/<ブラウザ名>/` にあります。
 手動実行では成果物の確認まで行えます。
 
 新しいバージョンを公開する手順は次のとおりです。

@@ -50,11 +50,13 @@ async function measure() {
   const resources = performance.getEntriesByType("resource")
     .filter(r => /\.(woff2|css)$/.test(r.name))
     .map(r => ({
-      file: r.name.split("/").pop(), start_ms: r.startTime, end_ms: r.responseEnd,
+      file: r.name.split("/").pop(), next_hop_protocol: r.nextHopProtocol || null,
+      start_ms: r.startTime, end_ms: r.responseEnd,
       encoded_bytes: r.encodedBodySize ?? null, transfer_bytes: r.transferSize ?? null
     }));
   return {
     user_agent: navigator.userAgent,
+    navigation_protocol: performance.getEntriesByType("navigation")[0]?.nextHopProtocol || null,
     viewport: [innerWidth, innerHeight, devicePixelRatio],
     fonts_ready_ms: ready,
     fcp_ms: samples.get("paint")?.find(p => p.name === "first-contentful-paint")?.startTime ?? null,

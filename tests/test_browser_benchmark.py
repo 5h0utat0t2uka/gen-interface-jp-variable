@@ -1,9 +1,6 @@
 """Exercise cache isolation and accounting without a browser inside a Nix build."""
-import io
 import sys
-from types import SimpleNamespace
 
-import brotli
 import pytest
 
 from benchmarks import browser
@@ -63,33 +60,47 @@ def test_medians_keep_unknowns_and_different_starting_pages_separate():
     for item in summary:
         assert item["fonts_ready_ms"] == 2 and item["warnings"] == 1
         assert item["lcp_ms"] is None and item["cls"] == 0
-    md = browser.markdown(dict(browser="manual", runs=3, latency_ms=0, kbps=0, median=summary))
+    md = browser.markdown(dict(browser="manual", protocol="h2", scheme="https", runs=3,
+                               latency_ms=0, kbps=0, median=summary))
     assert r"x\|y → end" in md and "—" in md
 
 
-def test_sample_is_text_and_assets_are_prepared_outside_the_measurement(tmp_path):
+def test_sample_is_text_and_protocols_are_collected():
     output = browser.page('<script>alert("test")</script>', "/assets/").decode()
     assert '<script>alert(' not in output and "&lt;script&gt;" in output
     assert output.index("variable.css") < output.index("document.fonts.ready")
-    bundle = Bundle({65: "a"}, {"a": 1}, b"css")
-    (tmp_path / "a").write_bytes(b"x")
-    assets = browser.assets_for(tmp_path, bundle)
-    assert brotli.decompress(assets["variable.css"]) == b"css"
-    assert assets["a"] == b"x"
+    assert "nextHopProtocol" in output
 
 
-def test_responses_share_bandwidth_even_when_their_delays_overlap(monkeypatch):
-    delays = []
-    monkeypatch.setattr(browser, "time", SimpleNamespace(monotonic=lambda: 0, sleep=delays.append))
-    link = browser.Link(50, 8)
-    stream = io.BytesIO()
-    link.send(stream, b"x" * 1000)
-    link.send(stream, b"y" * 500)
-    assert delays == [0.05, 1, 0.05, 1.5]
-    assert len(stream.getvalue()) == 1500
+@pytest.mark.parametrize("server, navigation, font", [
+    ("http/1.1", "h2", "h2"), ("h2", "http/1.1", "h2"), ("h2", "h2", "http/1.1"),
+])
+def test_protocol_fallback_is_an_error(server, navigation, font):
+    message = {"protocol": server, "result": {
+        "navigation_protocol": navigation, "resources": [{"next_hop_protocol": font}]}}
+    with pytest.raises(RuntimeError, match="Expected h2"):
+        browser.validate_protocol("h2", message)
+
+
+def test_cache_hits_need_not_have_a_resource_protocol():
+    browser.validate_protocol("h2", {"protocol": "h2", "result": {
+        "navigation_protocol": "h2", "resources": [{"next_hop_protocol": None}]}})
+
+
+@pytest.mark.parametrize("engine, protocol", [
+    ("chromium", "h2"), ("firefox", "h2"), ("manual", "http/1.1"),
+])
+def test_protocol_defaults(engine, protocol, tmp_path, monkeypatch):
+    monkeypatch.setattr(sys, "argv", [
+        "browser", "--browser", engine, "--webfont", ".", "--output", str(tmp_path)])
+    monkeypatch.setattr(browser, "run", lambda *args: [])
+    browser.main()
+    assert protocol in (tmp_path / "browser.md").read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize("flags", [
+    ["--protocol", "h3"], ["--browser", "manual", "--protocol", "h2"],
+    ["--tls-cert", "a"], ["--tls-key", "b"],
     ["--kbps", "-1"], ["--runs", "0"], ["--sample", "unknown"],
     ["--next-sample", "unknown"], ["--sample", "English", "--sample", "English"],
 ])
