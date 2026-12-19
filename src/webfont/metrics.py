@@ -2,11 +2,14 @@
 
 from io import BytesIO
 from itertools import product
+from pathlib import Path
 
 import uharfbuzz as hb
+from fontTools.pens.recordingPen import RecordingPen
 
-from font.build import WEIGHTS
+from font.build import INTER_VARIABLE, WEIGHTS
 from variable.build import DISPLAY, TEXT
+from webfont.inter import QUOTE_ALIASES, inter_weight
 from webfont.strategy import KANA_PUNCTUATION, LATIN
 
 # Check intermediate weights on both sides of the default, including the
@@ -29,8 +32,7 @@ def _positions(font, text, features):
     return [(p.x_advance, p.y_advance, p.x_offset, p.y_offset) for p in buffer.glyph_positions]
 
 
-def check_metrics(source, subset, points, *, lite=False, desktop=None):
-    """Compare the CSS-assigned characters, ignoring any extra BiDi mirrors."""
+def _web_font(subset):
     data = BytesIO()
     # HarfBuzz needs the decompressed SFNT.
     flavor = subset.flavor
@@ -39,7 +41,12 @@ def check_metrics(source, subset, points, *, lite=False, desktop=None):
         subset.save(data)
     finally:
         subset.flavor = flavor
-    web = hb.Font(hb.Face(data.getvalue()))
+    return hb.Font(hb.Face(data.getvalue()))
+
+
+def check_metrics(source, subset, points, *, lite=False, desktop=None):
+    """Compare the CSS-assigned characters, ignoring any extra BiDi mirrors."""
+    web = _web_font(subset)
     kana = sorted(KANA_PUNCTUATION.intersection(points))
     if kana and set(kana) != KANA_PUNCTUATION.intersection(source.face.unicodes):
         raise ValueError("Kana and Japanese punctuation must share one subset")
@@ -96,3 +103,61 @@ def check_metrics(source, subset, points, *, lite=False, desktop=None):
                             f"Position mismatch U+{left:04X} U+{right:04X} at {location} "
                             f"with {features}: {expected} != {actual}"
                         )
+
+
+def _outline(font, glyph):
+    pen = RecordingPen()
+    font.draw_glyph_with_pen(glyph, pen)
+    return pen.value
+
+
+def _width_match(expected, actual):
+    # Width substitutions can mix refitted Japanese alternates and native
+    # Inter figures. Only horizontal rounding against the desktop is allowed.
+    return len(expected) == len(actual) and all(
+        a[1:] == b[1:] and abs(a[0] - b[0]) <= 1 for a, b in zip(expected, actual)
+    )
+
+
+def check_latin(desktop, subset, points, *, lite=False):
+    """Compare the decoded web font to the original Inter at every CSS weight."""
+    if set(points) != LATIN or subset["avar"].majorVersion != 1:
+        raise ValueError("Unexpected Latin character set or avar version")
+    cmap = subset.getBestCmap()
+    if any(cmap.get(alias) != cmap[quote] for alias, quote in QUOTE_ALIASES.items()):
+        raise ValueError("Missing quotation mark aliases in Latin WOFF2")
+    web = _web_font(subset)
+    inter = hb.Font(hb.Face(Path(INTER_VARIABLE).read_bytes()))
+    glyphs = [(cp, inter.get_nominal_glyph(cp), web.get_nominal_glyph(cp),
+               desktop.get_nominal_glyph(cp)) for cp in points]
+    for w, size in product(range(100, 801), (TEXT, (TEXT + DISPLAY) / 2, DISPLAY)):
+        location = {"wght": w, "opsz": size}
+        inter.set_variations({"wght": inter_weight(w), "opsz": size})
+        web.set_variations(location)
+        desktop.set_variations(location)
+        if web.get_var_coords_normalized() != inter.get_var_coords_normalized()[::-1]:
+            raise ValueError(f"Inter axis mismatch at {location}")
+        for cp, src, dst, original in glyphs:
+            if web.get_glyph_h_advance(dst) != inter.get_glyph_h_advance(src):
+                raise ValueError(f"Inter advance mismatch U+{cp:04X} at {location}")
+            if _outline(web, dst) != _outline(inter, src):
+                raise ValueError(f"Inter outline mismatch U+{cp:04X} at {location}")
+            if not lite and web.get_glyph_v_advance(dst) != desktop.get_glyph_v_advance(original):
+                raise ValueError(f"Vertical advance mismatch U+{cp:04X} at {location}")
+
+        for text in ("AVATAR To 0V 1y. A", "0123456789 50% OFF", "“Type” – ¥1,250"):
+            for features in ({"kern": True}, {"kern": False}):
+                if _positions(web, text, features) != _positions(inter, text, features):
+                    raise ValueError(f"Inter position mismatch for {text} at {location}")
+
+        if w not in _WEIGHTS:
+            continue
+        for left, right in product(points, repeat=2):
+            text = chr(left) + chr(right)
+            for features in _LATIN_FEATURES:
+                width = "fwid" in features or "hwid" in features
+                expected = _positions(desktop if width else inter, text, features)
+                actual = _positions(web, text, features)
+                if actual != expected and not (width and _width_match(expected, actual)):
+                    raise ValueError(f"Latin pair mismatch {text!r} at {location} with {features}")
+    print("Checked Inter outlines, advances and kerning at 701 weights × 3 optical sizes")

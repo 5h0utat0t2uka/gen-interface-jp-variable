@@ -16,7 +16,7 @@ def _matches_side(layers, end):
         start, peak, stop = layer.axes["wght"]
         if (start, stop) != (min(previous, end), max(previous, end)):
             return False
-        if not previous * end < peak * end <= 1:
+        if not previous / end < peak / end <= 1:
             return False
         previous = peak
     return previous == end
@@ -24,12 +24,13 @@ def _matches_side(layers, end):
 
 def _rebase_side(layers, *, linear_only=False):
     """Return the linear endpoint motion and the smaller residual tents."""
+    end = layers[-1].axes["wght"][1]
     endpoint = layers[-1].coordinates[:-4]
     errors = [(0.0, 0.0)] * len(endpoint)
     previous = 0.0
     residuals = []
     for layer in layers:
-        position = abs(layer.axes["wght"][1])
+        position = layer.axes["wght"][1] / end
         # The earlier tents and their accumulated error all decay by this
         # ratio between peaks. Subtract only the new part of the ramp.
         decay = (1 - position) / (1 - previous)
@@ -62,13 +63,12 @@ def _rebase_side(layers, *, linear_only=False):
 
     ramp = []
     if any(p != (0, 0) for p in endpoint):
-        end = layers[-1].axes["wght"][1]
         support = {"wght": (min(0, end), end, max(0, end))}
         ramp.append(TupleVariation(support, endpoint + [(0, 0)] * 4))
     return residuals, ramp
 
 
-def rebase_variations(font, *, preserve=frozenset(), linearize=True):
+def rebase_variations(font, *, preserve=frozenset(), linearize=True, bounds=(-1, 1)):
     """Re-encode dense outlines, retaining all corrections when linearize is false."""
     glyf = font["glyf"]
     variations = font["gvar"].variations
@@ -82,7 +82,7 @@ def rebase_variations(font, *, preserve=frozenset(), linearize=True):
         if len(layers) != 7 or glyf[name].isComposite():
             continue
         light, bold = layers[:3], layers[3:]
-        if not _matches_side(light, -1) or not _matches_side(bold, 1):
+        if not _matches_side(light, bounds[0]) or not _matches_side(bold, bounds[1]):
             continue
         if any(None in layer.coordinates for layer in layers):
             continue

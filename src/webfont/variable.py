@@ -4,6 +4,7 @@ from fontTools.unicodedata import mirrored
 
 from variable.build import FAMILY, axis_check, licenses, verify_font
 from webfont import build as web
+from webfont.inter import LATIN_BOUNDS, QUOTE_ALIASES
 from webfont.strategy import build_subset_plan
 
 
@@ -28,7 +29,7 @@ def entries(path, out, *, mapped_path=None, reference=False, lite=False):
         ranges = web.format_unicode_range(group.codepoints).replace(", ", ",")
         css = (f'@font-face{{font-family:"{FAMILY}";font-style:normal;font-weight:100 800;'
                f'font-display:swap;src:url("./{url}") format("woff2");unicode-range:{ranges};}}\n')
-        # The reference and Latin subsets both use the original desktop axis.
+        # Latin starts from the desktop TTF and gets a dedicated Inter map after subsetting.
         rebase = not reference and group.name != "latin"
         if rebase and mapped_path is None:
             raise ValueError("Missing mapped web font")
@@ -57,7 +58,7 @@ def check(path, out, *, mapped_path=None, reference=False, lite=False):
     verify_font(path)
     if not reference:
         import uharfbuzz as hb
-        from webfont.metrics import check_metrics
+        from webfont.metrics import check_latin, check_metrics
 
         verify_font(mapped_path)
         desktop = hb.Font(hb.Face(path.read_bytes()))
@@ -70,10 +71,14 @@ def check(path, out, *, mapped_path=None, reference=False, lite=False):
     for task, rule in entries(path, out, mapped_path=mapped_path, reference=reference, lite=lite):
         target, points = task.target, task.codepoints
         with TTFont(target) as font:
-            axis_check(font)
-            if ("avar" in font) != task.rebase:
+            if task.latin:
+                axis_check(font, weight_bounds=LATIN_BOUNDS)
+            else:
+                axis_check(font)
+            if ("avar" in font) != (task.rebase or task.latin):
                 raise ValueError(f"Unexpected weight mapping: {target}")
-            if not check_subset_cmap(set(font.getBestCmap()), points, supported):
+            expected = set(points).union(QUOTE_ALIASES) if task.latin else points
+            if not check_subset_cmap(set(font.getBestCmap()), expected, supported):
                 raise ValueError(f"Subset cmap mismatch: {target}")
             if not reference:
                 if lite:
@@ -85,7 +90,7 @@ def check(path, out, *, mapped_path=None, reference=False, lite=False):
                 if task.rebase:
                     check_metrics(mapped, font, points, lite=lite, desktop=desktop)
                 else:
-                    check_metrics(desktop, font, points, lite=lite)
+                    check_latin(desktop, font, points, lite=lite)
         rules.append(rule)
     if len(list((out / "w").glob("*.woff2"))) != len(rules):
         raise ValueError("Unexpected WOFF2 files in output")

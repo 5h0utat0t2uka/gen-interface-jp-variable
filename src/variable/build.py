@@ -122,9 +122,9 @@ def build_font(out, *, mapped=False):
     verify_font(out / FILE)
 
 
-def axis_check(font):
+def axis_check(font, *, weight_bounds=(100, 400, 800)):
     axes = [(a.axisTag, a.minValue, a.defaultValue, a.maxValue) for a in font["fvar"].axes]
-    if axes != [("wght", 100, 400, 800), ("opsz", TEXT, TEXT, DISPLAY)] or "gvar" not in font:
+    if axes != [("wght", *weight_bounds), ("opsz", TEXT, TEXT, DISPLAY)] or "gvar" not in font:
         raise ValueError(f"Unexpected variation data: {axes}")
 
 

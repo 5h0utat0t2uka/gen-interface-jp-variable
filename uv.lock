@@ -174,12 +174,12 @@ dependencies = [
     { name = "brotli" },
     { name = "fonttools" },
     { name = "ofl-font-baker" },
+    { name = "uharfbuzz" },
 ]
 
 [package.optional-dependencies]
 dev = [
     { name = "pytest" },
-    { name = "uharfbuzz" },
 ]
 
 [package.metadata]
@@ -188,7 +188,7 @@ requires-dist = [
     { name = "fonttools", specifier = ">=4.67.0" },
     { name = "ofl-font-baker", specifier = ">=0.4.11" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=9.1.1" },
-    { name = "uharfbuzz", marker = "extra == 'dev'", specifier = ">=0.57.0" },
+    { name = "uharfbuzz", specifier = ">=0.57.0" },
 ]
 provides-extras = ["dev"]
 
