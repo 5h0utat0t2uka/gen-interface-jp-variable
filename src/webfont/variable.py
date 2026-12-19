@@ -1,10 +1,15 @@
 """Package variable WOFF2 subsets, CSS and notices."""
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
 from fontTools.ttLib import TTFont
 from fontTools.unicodedata import mirrored
 
 from variable.build import FAMILY, axis_check, licenses, verify_font
 from webfont import build as web
-from webfont.inter import LATIN_BOUNDS, QUOTE_ALIASES
+from webfont.calibrate import LATIN_BOUNDS
+from webfont.coverage import check_coverage, references, variation_sequences
+from webfont.inter import QUOTE_ALIASES
 from webfont.strategy import build_subset_plan
 
 
@@ -54,6 +59,28 @@ def check_subset_cmap(actual, points, supported):
     return expected <= actual <= expected | mirrors
 
 
+def check_regrouping(mapped_path, tasks, lite):
+    # Splitting this real sample away from its neighbours used to change
+    # eleven outlines. Find the originals by code point, never by file number.
+    points = tuple(map(ord, "衛謝迷逃遅隠露養駐麗齢ＥＭ"))
+    with TemporaryDirectory() as work:
+        probe = Path(work) / "regrouped.woff2"
+        web.build_woff2_subset(web.SubsetTask(str(mapped_path), str(probe), points, True, lite))
+        with TTFont(probe) as regrouped:
+            for task in tasks:
+                common = set(points).intersection(task.codepoints)
+                if not common:
+                    continue
+                with TTFont(task.target) as original:
+                    for cp in common:
+                        a = original.getBestCmap()[cp]
+                        b = regrouped.getBestCmap()[cp]
+                        if (original["glyf"][a] != regrouped["glyf"][b]
+                                or original["gvar"].variations[a] != regrouped["gvar"].variations[b]
+                                or original["hmtx"][a] != regrouped["hmtx"][b]):
+                            raise ValueError(f"Regrouping changed U+{cp:04X}")
+
+
 def check(path, out, *, mapped_path=None, reference=False, lite=False):
     verify_font(path)
     if not reference:
@@ -66,9 +93,11 @@ def check(path, out, *, mapped_path=None, reference=False, lite=False):
         if desktop.face.unicodes != mapped.face.unicodes:
             raise ValueError("Mapped and desktop character sets differ")
     with TTFont(path) as font:
-        supported = set(font.getBestCmap())
-    rules = []
-    for task, rule in entries(path, out, mapped_path=mapped_path, reference=reference, lite=lite):
+        original = font.getBestCmap()
+        supported = set(original)
+        sequences = variation_sequences(font)
+    tasks, rules = zip(*entries(path, out, mapped_path=mapped_path, reference=reference, lite=lite))
+    for task in tasks:
         target, points = task.target, task.codepoints
         with TTFont(target) as font:
             if task.latin:
@@ -77,10 +106,15 @@ def check(path, out, *, mapped_path=None, reference=False, lite=False):
                 axis_check(font)
             if ("avar" in font) != (task.rebase or task.latin):
                 raise ValueError(f"Unexpected weight mapping: {target}")
-            expected = set(points).union(QUOTE_ALIASES) if task.latin else points
+            expected = set(points)
+            if task.latin:
+                expected.update(QUOTE_ALIASES)
+            elif task.rebase:
+                expected.update(references(points))
             if not check_subset_cmap(set(font.getBestCmap()), expected, supported):
                 raise ValueError(f"Subset cmap mismatch: {target}")
             if not reference:
+                check_coverage(font, original, sequences)
                 if lite:
                     unexpected = (web.layout_tags(font) & web.LITE_FEATURES_TO_DROP) | (
                         set(font.keys()) & web.LITE_TABLES_TO_DROP
@@ -91,7 +125,8 @@ def check(path, out, *, mapped_path=None, reference=False, lite=False):
                     check_metrics(mapped, font, points, lite=lite, desktop=desktop)
                 else:
                     check_latin(desktop, font, points, lite=lite)
-        rules.append(rule)
+    if not reference:
+        check_regrouping(mapped_path, tasks, lite)
     if len(list((out / "w").glob("*.woff2"))) != len(rules):
         raise ValueError("Unexpected WOFF2 files in output")
     if (out / "variable.css").read_text(encoding="utf-8") != "".join(rules):

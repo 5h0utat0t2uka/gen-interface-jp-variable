@@ -9,7 +9,9 @@ from fontTools.pens.recordingPen import RecordingPen
 
 from font.build import INTER_VARIABLE, WEIGHTS
 from variable.build import DISPLAY, TEXT
-from webfont.inter import QUOTE_ALIASES, inter_weight
+from webfont.calibrate import GRID, inter_weight
+from webfont.coverage import COMBINING_MARKS, variation_sequences
+from webfont.inter import QUOTE_ALIASES
 from webfont.strategy import KANA_PUNCTUATION, LATIN
 
 # Check intermediate weights on both sides of the default, including the
@@ -32,10 +34,13 @@ def _check_regular(source, web, src_gid, web_gid, cp, location):
         raise ValueError(f"Regular outline mismatch U+{cp:04X} at {location}")
 
 
-def _positions(font, text, features):
+def _positions(font, text, features, *, vertical=False):
     buffer = hb.Buffer()
     buffer.add_str(text)
     buffer.guess_segment_properties()
+    if vertical:
+        buffer.direction = "ttb"
+        buffer.script = "hani"
     buffer.language = "ja"
     hb.shape(font, buffer, features)
     # Subsetting renumbers glyphs, so compare positions rather than glyph IDs.
@@ -57,6 +62,15 @@ def _web_font(subset):
 def check_metrics(source, subset, points, *, lite=False, desktop=None):
     """Compare the CSS-assigned characters, ignoring any extra BiDi mirrors."""
     web = _web_font(subset)
+    variants = []
+    for (cp, selector), glyph in variation_sequences(subset).items():
+        before = source.get_variation_glyph(cp, selector)
+        after = web.get_variation_glyph(cp, selector)
+        expected = subset.getGlyphID(glyph or subset.getBestCmap()[cp])
+        if before is None or after != expected:
+            raise ValueError(f"Variation glyph mismatch U+{cp:04X} U+{selector:04X}")
+        if glyph:
+            variants.append((cp, before, after))
     kana = sorted(KANA_PUNCTUATION.intersection(points))
     if kana and set(kana) != KANA_PUNCTUATION.intersection(source.face.unicodes):
         raise ValueError("Kana and Japanese punctuation must share one subset")
@@ -89,6 +103,21 @@ def check_metrics(source, subset, points, *, lite=False, desktop=None):
                     raise ValueError(f"Desktop vertical advance mismatch U+{cp:04X} at {location}")
             if not lite and source.get_glyph_v_advance(src_gid) != web.get_glyph_v_advance(web_gid):
                 raise ValueError(f"Vertical advance mismatch U+{cp:04X} at {location}")
+
+        for cp, before, after in variants:
+            if source.get_glyph_h_advance(before) != web.get_glyph_h_advance(after):
+                raise ValueError(f"Variation advance mismatch U+{cp:04X} at {location}")
+            if not lite and source.get_glyph_v_advance(before) != web.get_glyph_v_advance(after):
+                raise ValueError(f"Vertical variation advance mismatch U+{cp:04X} at {location}")
+            if weight == 400:
+                _check_regular(source, web, before, after, cp, location)
+
+        if not lite:
+            for cp in COMBINING_MARKS.intersection(points):
+                features = {"vert": True, "vrt2": True}
+                before = _positions(source, chr(cp), features, vertical=True)
+                if before != _positions(web, chr(cp), features, vertical=True):
+                    raise ValueError(f"Vertical mark mismatch U+{cp:04X} at {location}")
 
         # Guard Latin pair adjustments as well as individual advances.
         for text in ("AVATAR To", "0123456789 50% OFF"):
@@ -140,6 +169,14 @@ def check_latin(desktop, subset, points, *, lite=False):
         raise ValueError("Missing quotation mark aliases in Latin WOFF2")
     web = _web_font(subset)
     inter = hb.Font(hb.Face(Path(INTER_VARIABLE).read_bytes()))
+    # Fractional CSS weights can occur during animations. Check the actual
+    # serialized avar map, not just the model that generated it.
+    for step in range(100 * 16, 800 * 16):
+        w = step / 16
+        inter.set_variations({"wght": inter_weight(w)})
+        web.set_variations({"wght": w})
+        if abs(web.get_var_coords_normalized()[0] - inter.get_var_coords_normalized()[1]) > 1 / GRID:
+            raise ValueError(f"Fractional Inter axis mismatch at {w}")
     glyphs = [(cp, inter.get_nominal_glyph(cp), web.get_nominal_glyph(cp),
                desktop.get_nominal_glyph(cp)) for cp in points]
     for w, size in product(range(100, 801), (TEXT, (TEXT + DISPLAY) / 2, DISPLAY)):

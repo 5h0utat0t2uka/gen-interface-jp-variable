@@ -56,12 +56,35 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           nix build .#benchmark --no-update-lock-file -o result-benchmark
-          mkdir -p dist/benchmark
+          mkdir -p dist/benchmark/browser
           cp -R result-benchmark/. dist/benchmark/
           echo '### Reference → Standard' >> "$GITHUB_STEP_SUMMARY"
           cat dist/benchmark/benchmark.md >> "$GITHUB_STEP_SUMMARY"
           echo '### Standard → Lite' >> "$GITHUB_STEP_SUMMARY"
           cat dist/benchmark/lite/benchmark.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Measure HTTP/2 and HTTP/1.1 in isolated browsers
+        if: runner.os == 'Linux'
+        run: |
+          nix build .#browser-benchmark --no-update-lock-file -o result-browser
+          for browser in chromium firefox; do
+            for protocol in h2 http/1.1; do
+              output="dist/benchmark/browser/$browser"
+              if [[ "$protocol" == http/1.1 ]]; then
+                output="dist/benchmark/browser/http1/$browser"
+              fi
+              result-browser/bin/browser-benchmark \
+                --browser "$browser" --protocol "$protocol" --sample English --sample 記事本文 \
+                --next-sample 入力フォーム --runs 1 --output "$output"
+              jq -e --arg protocol "$protocol" '
+                .protocol == $protocol and .scheme == "https" and
+                (.visits | length == 12) and
+                all(.visits[]; .protocol == $protocol) and
+                any(.visits[].resources[]; .next_hop_protocol == $protocol)
+              ' "$output/browser.json" > /dev/null
+              cat "$output/browser.md" >> "$GITHUB_STEP_SUMMARY"
+            done
+          done
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: runner.os == 'Linux'

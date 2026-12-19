@@ -112,7 +112,7 @@ h1 {
 ```
 
 中間のデザインには `"opsz" 23` のような値も指定できます。
-ブラウザは `variable.css` の `unicode-range` に基づいて、ページの表示に必要な文字を含む WOFF2 だけを読み込みます。
+ブラウザは `variable.css` の `unicode-range` に基づいて、ページに使う文字に応じた WOFF2 を読み込みます。
 各ファイルに両軸が含まれるため、太さや光学サイズごとに別の CSS や WOFF2 を読み込む必要はありません。
 更新時は `variable.css` と `w/` を同じバージョンのものにまとめて入れ替えてください。
 
@@ -137,7 +137,19 @@ cat result-benchmark/lite/benchmark.md    # 通常版 → Lite 版
 ```
 
 結果は CSS の文字範囲と生成ファイルの実サイズから算出した推定値です。
-[比較条件と独自の文面を使う方法](docs/ARCHITECTURE.md#ベンチマーク) も参照してください。
+実際の転送量や描画時間を調べるには、インストール済みのブラウザで通常版と Lite 版を計測できます。macOS は Safari、Linux は Chromium 系が既定です。
+
+```sh
+# Chrome または Chromium を使って HTTP/2 で測る
+nix run .#browser-benchmark -- --browser chromium --protocol h2 \
+  --sample 記事本文 --next-sample 入力フォーム
+cat dist/browser/browser.md
+```
+
+初回、再訪、別ページへの遷移をそれぞれ 3 回測ります。Firefox では `--browser firefox` を指定します。
+Chromium 系と Firefox は HTTP/2 が既定です。比較用に `--protocol http/1.1` も選べます。
+Safari は HTTP/1.1 が既定で、HTTP/2 には端末で信頼済みのローカル証明書が必要です。測定中はタブを前面に保ってください。
+[計測条件と各指標の読み方](docs/ARCHITECTURE.md#ブラウザでの実測) と [独自の文面を使う方法](docs/ARCHITECTURE.md#独自の文面を使う) も参照してください。
 
 ## 出典とライセンス
 
