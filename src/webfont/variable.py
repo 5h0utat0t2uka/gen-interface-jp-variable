@@ -1,4 +1,7 @@
 """Package variable WOFF2 subsets, CSS and notices."""
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
 from fontTools.ttLib import TTFont
 from fontTools.unicodedata import mirrored
 
@@ -37,8 +40,7 @@ def entries(path, out, *, mapped_path=None, reference=False, lite=False):
             raise ValueError("Missing mapped web font")
         source = mapped_path if rebase else path
         yield web.SubsetTask(str(source), str(out / url), group.codepoints, rebase, lite,
-                             latin=not reference and group.name == "latin",
-                             kana=not reference and group.name == "kana-punctuation"), css
+                             latin=not reference and group.name == "latin"), css
 
 
 def build_web(path, out, jobs, *, mapped_path=None, reference=False, lite=False):
@@ -57,6 +59,28 @@ def check_subset_cmap(actual, points, supported):
     return expected <= actual <= expected | mirrors
 
 
+def check_regrouping(mapped_path, tasks, lite):
+    # Splitting this real sample away from its neighbours used to change
+    # eleven outlines. Find the originals by code point, never by file number.
+    points = tuple(map(ord, "衛謝迷逃遅隠露養駐麗齢ＥＭ"))
+    with TemporaryDirectory() as work:
+        probe = Path(work) / "regrouped.woff2"
+        web.build_woff2_subset(web.SubsetTask(str(mapped_path), str(probe), points, True, lite))
+        with TTFont(probe) as regrouped:
+            for task in tasks:
+                common = set(points).intersection(task.codepoints)
+                if not common:
+                    continue
+                with TTFont(task.target) as original:
+                    for cp in common:
+                        a = original.getBestCmap()[cp]
+                        b = regrouped.getBestCmap()[cp]
+                        if (original["glyf"][a] != regrouped["glyf"][b]
+                                or original["gvar"].variations[a] != regrouped["gvar"].variations[b]
+                                or original["hmtx"][a] != regrouped["hmtx"][b]):
+                            raise ValueError(f"Regrouping changed U+{cp:04X}")
+
+
 def check(path, out, *, mapped_path=None, reference=False, lite=False):
     verify_font(path)
     if not reference:
@@ -72,8 +96,8 @@ def check(path, out, *, mapped_path=None, reference=False, lite=False):
         original = font.getBestCmap()
         supported = set(original)
         sequences = variation_sequences(font)
-    rules = []
-    for task, rule in entries(path, out, mapped_path=mapped_path, reference=reference, lite=lite):
+    tasks, rules = zip(*entries(path, out, mapped_path=mapped_path, reference=reference, lite=lite))
+    for task in tasks:
         target, points = task.target, task.codepoints
         with TTFont(target) as font:
             if task.latin:
@@ -101,7 +125,8 @@ def check(path, out, *, mapped_path=None, reference=False, lite=False):
                     check_metrics(mapped, font, points, lite=lite, desktop=desktop)
                 else:
                     check_latin(desktop, font, points, lite=lite)
-        rules.append(rule)
+    if not reference:
+        check_regrouping(mapped_path, tasks, lite)
     if len(list((out / "w").glob("*.woff2"))) != len(rules):
         raise ValueError("Unexpected WOFF2 files in output")
     if (out / "variable.css").read_text(encoding="utf-8") != "".join(rules):

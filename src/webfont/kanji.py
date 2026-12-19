@@ -1,8 +1,5 @@
-"""Bounded compression of simple Han and discretionary ligature outlines."""
+"""Choose one outline encoding per source glyph, independent of CSS partitions."""
 
-from io import BytesIO
-
-from fontTools import subset
 from fontTools.unicodedata import category, script
 from fontTools.varLib.iup import iup_delta
 
@@ -10,8 +7,8 @@ GRID = 4  # 2048 UPM. Each endpoint moves by at most two units per coordinate.
 _ENDPOINTS = ((-1, -1, 0), (0, 1, 1))
 
 
-def _candidates(font):
-    """Exclude shared outlines, components, radicals, marks and non-letters."""
+def han_candidates(font):
+    """Classify the complete mapped source, before any aliases are removed."""
     glyphs = font["glyf"]
     eligible, excluded = set(), set()
     for cp, name in font.getBestCmap().items():
@@ -20,15 +17,13 @@ def _candidates(font):
             eligible.add(name)
         else:
             excluded.add(name)
-    if not eligible:
-        return
-    for name in font.getGlyphOrder():
-        glyph = glyphs[name]
+    # A component can be used by a composite in a different CSS range.
+    # Read the component names without expanding every simple outline.
+    for name, glyph in glyphs.glyphs.items():
         if glyph.isComposite():
-            excluded.update(component.glyphName for component in glyph.components)
-    for name in sorted(eligible - excluded):
-        if glyphs[name].numberOfContours > 0:
-            yield name
+            excluded.add(name)
+            excluded.update(glyph.getComponentNames(glyphs))
+    return frozenset(eligible - excluded)
 
 
 def _ramps(layers):
@@ -43,10 +38,10 @@ def _ramps(layers):
     return moving
 
 
-def _quantize(layer, grid=GRID):
+def _quantize(layer):
     # Round ties to even, symmetrically for negative and positive deltas.
     layer.coordinates[:-4] = [
-        (grid * round(x / grid), grid * round(y / grid))
+        (GRID * round(x / GRID), GRID * round(y / GRID))
         for x, y in layer.coordinates[:-4]
     ]
 
@@ -67,41 +62,18 @@ def _exact_iup(layer, coords, ends):
     return True
 
 
-def _encode(font, options):
-    stream = BytesIO()
-    subset.save_font(font, stream, options)
-    return stream.getvalue()
-
-
-def encode_kanji_subset(font, options, *, discretionary=frozenset()):
-    """Choose by final WOFF2 bytes. Ties prefer the less modified encoding."""
-    original = _encode(font, options)
-    targets = {}
-    # The kana subset also contains large optional ligatures. Only round
-    # their two linear ramps, and only by one unit. All outlines reachable
-    # without dlig, including vertical forms and components, are protected.
-    for name in sorted(set(_candidates(font)) | discretionary):
-        if font["glyf"][name].numberOfContours <= 0:
+def optimize_outlines(font, candidates):
+    """Never let the size of a neighbouring glyph choose a different curve."""
+    glyphs = font["glyf"]
+    for name, layers in font["gvar"].variations.items():
+        glyph = glyphs[name]
+        if not layers or glyph.numberOfContours <= 0:
             continue
-        layers = font["gvar"].variations[name]
-        ramps = _ramps(layers)
-        if ramps:
-            for layer in ramps:
-                _quantize(layer, 2 if name in discretionary else GRID)
-            targets[name] = layers
-    if not targets:
-        return original
-
-    quantized = _encode(font, options)
-    best = min(original, quantized, key=len)
-    changed = False
-    for name, layers in targets.items():
-        glyph = font["glyf"][name]
-        # IUP treats each phantom point as a separate one-point contour.
+        if name in candidates:
+            for layer in _ramps(layers):
+                _quantize(layer)
+        # Apply the same lossless rule even to substitutions. A kana ligature
+        # can also be reachable as an encoded square or a vertical alternate.
         coords = list(glyph.coordinates) + [(0, 0)] * 4
         for layer in layers:
-            if _exact_iup(layer, coords, glyph.endPtsOfContours):
-                changed = True
-    if changed:
-        best = min(best, _encode(font, options), key=len)
-    return best
+            _exact_iup(layer, coords, glyph.endPtsOfContours)
