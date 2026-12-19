@@ -1,6 +1,6 @@
 [project]
 name = "gen-interface-jp-variable"
-version = "0.12.0"
+version = "0.13.0"
 description = "Variable Gen Interface JP fonts for desktop and self-hosted web use."
 license = "MIT"
 license-files = ["LICENSE"]
