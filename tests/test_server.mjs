@@ -1,6 +1,18 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { pacer } from "../benchmarks/server.mjs";
+import { hasBrotliToken, pacer } from "../benchmarks/server.mjs";
+
+test("Brotli detection matches complete tokens with optional whitespace", () => {
+  for (const header of ["br", "gzip, deflate, br, zstd", "gzip,\tBR  ", " br ,gzip"]) {
+    assert.equal(hasBrotliToken(header), true, header);
+  }
+});
+
+test("Brotli detection skips missing, unrelated and disabled encodings", () => {
+  for (const header of [undefined, "", "gzip, deflate", "xbr, br2", "gzip, br;q=0"]) {
+    assert.equal(hasBrotliToken(header), false, header);
+  }
+});
 
 test("multiplexed streams share one bandwidth budget after parallel delays", async () => {
   const waits = [];

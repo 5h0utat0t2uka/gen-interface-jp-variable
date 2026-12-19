@@ -29,6 +29,11 @@ export function pacer(latency, kbps, now = () => performance.now(), pause = slee
   };
 }
 
+// Match an explicit, unweighted Brotli token in the browser's Accept-Encoding list.
+export function hasBrotliToken(acceptEncoding = "") {
+  return acceptEncoding.split(",").some(token => token.trim().toLowerCase() === "br");
+}
+
 function preload({ directory, files }) {
   const assets = new Map();
   const body = readFileSync(join(directory, "variable.css"));
@@ -122,7 +127,7 @@ export async function serve(config, commands) {
     const file = req.url.slice(visit.prefix.length);
     const asset = assets.get(visit.bundle).get(file);
     if (!asset) return res.writeHead(404).end();
-    const useBr = asset.br && req.headers["accept-encoding"]?.split(/\s*,\s*/).includes("br");
+    const useBr = asset.br && hasBrotliToken(req.headers["accept-encoding"]);
     const body = useBr ? asset.br : asset.body;
     if (asset.br) res.setHeader("vary", "Accept-Encoding");
     if (useBr) res.setHeader("content-encoding", "br");
