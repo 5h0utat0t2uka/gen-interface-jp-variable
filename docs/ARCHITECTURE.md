@@ -281,7 +281,8 @@ GitHub Actions と Nix はそれぞれ 1 グループ、uv はマイナー・パ
 
 - GitHub の Actions タブでワークフローが無効なら有効にします。
 - Settings → Advanced Security で Dependabot version updates を有効にします。
-- [CI](../.github/workflows/ci.yml) は通常の検査に `contents: read`、タグ公開ジョブだけに `contents: write` を付与します。リリースには GitHub が発行する `GITHUB_TOKEN` を使います。
+- 初回の公開前に **Settings → General → Releases → Enable release immutability** を有効にします。[GitHub の設定手順](https://docs.github.com/en/code-security/how-tos/secure-your-supply-chain/establish-provenance-and-integrity/prevent-release-changes)に従ってください。対象は有効化後に公開するリリースです。
+- [CI](../.github/workflows/ci.yml) の通常の検査は `contents: read` で実行します。タグ公開ジョブだけに、公開用の `contents: write` とビルド証明用の `id-token: write`、`attestations: write` を付与します。管理者トークンを CI に登録する必要はありません。
 
 ## CI とリリース
 
@@ -315,3 +316,12 @@ CI はタグと `project.version` が一致し、対象コミットが `main` �
 - `gen-interface-jp-variable-webfont.zip`
 - `gen-interface-jp-variable-webfont-lite.zip`
 - `SHA256SUMS`
+
+### 公開時の証明と検証
+
+1. 公開ジョブは Linux で検査した ZIP 3 個の SHA-256 を再計算し、ファイル名も含めて `SHA256SUMS` と一致することを確認します。
+2. [actions/attest](https://github.com/actions/attest) が ZIP 3 個と `SHA256SUMS` を対象にビルドの来歴を証明します（Artifact Attestation）。証明の発行に失敗すると公開処理は始まりません。
+3. タグが検査したコミットを指していることを再確認します。[gh release create](https://cli.github.com/manual/gh_release_create) は 4 ファイルを下書きにアップロードしてから公開します。
+4. リポジトリで不変性が有効な場合、GitHub は公開時にタグと配布ファイルを固定し、タグ・コミット・配布ファイルを結び付ける証明（Release Attestation）を自動発行します。証明は GitHub に保存され、配布ファイルの構成は変わりません。
+
+CI は公開後に `gh release verify` でリリースの証明を確認します。この段階で失敗した場合、リリースはすでに公開されています。設定と公開状態を確認し、[検証コマンド](../README.md#ダウンロード)を再実行してください。公開済みのファイルに修正が必要な場合は、新しいバージョンとタグで公開します。

@@ -31,6 +31,22 @@
 shasum -a 256 -c SHA256SUMS
 ```
 
+リリースに **Immutable** と表示されている場合は、[GitHub CLI](https://cli.github.com/) でファイルを 1 個ずつ検証することもできます。`tag` をダウンロード元のタグに、`file` を確認する ZIP または `SHA256SUMS` に置き換えます。
+
+```sh
+repo=5h0utat0t2uka/gen-interface-jp-variable
+tag=vX.Y.Z
+file=gen-interface-jp-variable-webfont.zip
+
+gh release verify "$tag" --repo "$repo"
+gh release verify-asset "$tag" "$file" --repo "$repo"
+gh attestation verify "$file" --repo "$repo" \
+  --signer-workflow "$repo/.github/workflows/ci.yml" \
+  --source-ref "refs/tags/$tag"
+```
+
+最初の 2 コマンドは GitHub が発行したリリースの証明と配布ファイルの一致を確認します。最後のコマンドは、そのファイルを指定したタグの CI がビルドしたことを確認します。v0.13.0 以前にはこれらの証明はありません。
+
 </details>
 
 ## Web サイトで使う
