@@ -1,10 +1,47 @@
 """Exercise cache isolation and accounting without a browser inside a Nix build."""
+import errno
+import os
+from pathlib import Path
 import sys
 
 import pytest
 
 from benchmarks import browser
 from benchmarks.benchmark import Bundle
+
+
+def test_profile_cleanup_retries_a_late_write(monkeypatch):
+    delays = []
+    rmdir = os.rmdir
+
+    def write_after_scan(path, *args, **kwargs):
+        if not delays:
+            (default / "late-write").touch()
+        return rmdir(path, *args, **kwargs)
+
+    monkeypatch.setattr(browser.time, "sleep", delays.append)
+    with browser.browser_profile() as profile:
+        default = Path(profile) / "Default"
+        default.mkdir()
+        monkeypatch.setattr(os, "rmdir", write_after_scan)
+    assert len(delays) == 1
+    assert not Path(profile).exists()
+
+
+@pytest.mark.parametrize("error, retries", [(errno.ENOTEMPTY, 4), (errno.EIO, 0)])
+def test_profile_cleanup_reports_errors(error, retries, tmp_path, monkeypatch):
+    delays = []
+
+    def fail(*args, **kwargs):
+        raise OSError(error, "cannot remove profile")
+
+    monkeypatch.setattr(browser.tempfile, "tempdir", str(tmp_path))
+    monkeypatch.setattr(browser.time, "sleep", delays.append)
+    with pytest.raises(OSError) as caught:
+        with browser.browser_profile():
+            monkeypatch.setattr(os, "rmdir", fail)
+    assert caught.value.errno == error
+    assert len(delays) == retries
 
 
 def test_only_the_same_trial_shares_asset_urls():

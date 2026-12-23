@@ -1,5 +1,12 @@
 # Gen Interface JP Variable
 
+[![Release](https://img.shields.io/github/v/release/5h0utat0t2uka/gen-interface-jp-variable)](https://github.com/5h0utat0t2uka/gen-interface-jp-variable/releases/latest)
+[![CI](https://github.com/5h0utat0t2uka/gen-interface-jp-variable/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/5h0utat0t2uka/gen-interface-jp-variable/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/5h0utat0t2uka/gen-interface-jp-variable/actions/workflows/github-code-scanning/codeql/badge.svg)](https://github.com/5h0utat0t2uka/gen-interface-jp-variable/actions/workflows/github-code-scanning/codeql)
+
+[![Code license: MIT](https://img.shields.io/badge/code-MIT-blue)](LICENSE)
+[![Font license: OFL 1.1](https://img.shields.io/badge/fonts-OFL_1.1-blue)](#出典とライセンス)
+
 [Gen Interface JP](https://github.com/yamatoiizuka/gen-interface-jp) をベースにした非公式の可変フォントです。
 欧文には Inter、和文には Noto Sans JP を使用しています。
 本文と見出し（Display）を 1 ファミリーに収録し、太さと光学サイズを独立して調整できます。
@@ -30,6 +37,22 @@
 ```sh
 shasum -a 256 -c SHA256SUMS
 ```
+
+リリースに **Immutable** と表示されている場合は、[GitHub CLI](https://cli.github.com/) でファイルを 1 個ずつ検証することもできます。`tag` をダウンロード元のタグに、`file` を確認する ZIP または `SHA256SUMS` に置き換えます。
+
+```sh
+repo=5h0utat0t2uka/gen-interface-jp-variable
+tag=vX.Y.Z
+file=gen-interface-jp-variable-webfont.zip
+
+gh release verify "$tag" --repo "$repo"
+gh release verify-asset "$tag" "$file" --repo "$repo"
+gh attestation verify "$file" --repo "$repo" \
+  --signer-workflow "$repo/.github/workflows/ci.yml" \
+  --source-ref "refs/tags/$tag"
+```
+
+最初の 2 コマンドは GitHub が発行したリリースの証明と配布ファイルの一致を確認します。最後のコマンドは、そのファイルを指定したタグの CI がビルドしたことを確認します。v0.13.0 以前にはこれらの証明はありません。
 
 </details>
 
