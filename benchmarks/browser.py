@@ -5,6 +5,7 @@ import argparse
 from collections import defaultdict
 from contextlib import contextmanager
 from dataclasses import dataclass
+import errno
 import html
 import json
 from pathlib import Path
@@ -15,6 +16,7 @@ import statistics
 import subprocess
 import sys
 import tempfile
+import time
 
 from benchmarks.benchmark import load_bundle
 from benchmarks.transport import certificate_for, receive, send, serve, trust_flags
@@ -61,6 +63,24 @@ font-kerning:normal;font-optical-sizing:none;font-variation-settings:"opsz" 14}}
 
 
 @contextmanager
+def browser_profile():
+    profile = tempfile.TemporaryDirectory(prefix="font-bench-")
+    try:
+        yield profile.name
+    finally:
+        # A browser child can write between directory enumeration and rmdir
+        # even after the launcher exits. Only retry that specific race.
+        for delay in (0.05, 0.1, 0.2, 0.4, None):
+            try:
+                profile.cleanup()
+                break
+            except OSError as exc:
+                if exc.errno != errno.ENOTEMPTY or delay is None:
+                    raise
+                time.sleep(delay)
+
+
+@contextmanager
 def launch(browser, executable, url, certificate):
     if browser in ("manual", "safari"):
         if browser == "safari":
@@ -73,7 +93,7 @@ def launch(browser, executable, url, certificate):
     binary = executable or next((shutil.which(b) for b in choices if shutil.which(b)), None)
     if not binary:
         raise SystemExit(f"Cannot find {browser}. Use --executable or --browser manual.")
-    with tempfile.TemporaryDirectory(prefix="font-bench-") as profile:
+    with browser_profile() as profile:
         flags = (["--headless", "--no-first-run", "--disable-background-networking",
                   "--window-size=1280,900", f"--user-data-dir={profile}"] if browser == "chromium"
                  else ["--headless", "--no-remote", "--profile", profile, "--width", "1280",
