@@ -3,8 +3,11 @@ from io import BytesIO
 import pytest
 import uharfbuzz as hb
 from fontTools.feaLib.builder import addOpenTypeFeaturesFromString
+from fontTools.fontBuilder import FontBuilder
+from fontTools.ttLib.tables.TupleVariation import TupleVariation
 
 from webfont.metrics import check_metrics
+from webfont.variations import MAX_RESIDUAL
 
 
 def test_latin_kerning_includes_spaces_digits_and_punctuation(synthetic_ttf):
@@ -68,3 +71,27 @@ def test_mapped_source_is_exact_and_desktop_drift_is_bounded(synthetic_ttf):
         check_metrics(mapped, synthetic_ttf, points, lite=True, desktop=desktop)
     with pytest.raises(ValueError, match="Desktop advance mismatch"):
         check_metrics(snapshot(), synthetic_ttf, points, lite=True, desktop=desktop)
+
+
+def test_thin_ramp_keeps_both_endpoints_and_bounds_regular(synthetic_ttf):
+    builder = FontBuilder(font=synthetic_ttf)
+    builder.setupFvar([("wght", 100, 100, 800, "Weight")], [])
+    builder.setupGvar({name: [] for name in synthetic_ttf.getGlyphOrder()})
+    data = BytesIO()
+    synthetic_ttf.save(data)
+    source = hb.Font(hb.Face(data.getvalue()))
+
+    def check(peak, delta):
+        points = [(0, 0), (0, delta)] + [(0, 0)] * 6
+        layer = TupleVariation({"wght": (0, peak, 1)}, points)
+        synthetic_ttf["gvar"].variations["uni4E00"] = [layer]
+        check_metrics(source, synthetic_ttf, [0x4E00], lite=True, desktop=source)
+
+    check(3 / 7, MAX_RESIDUAL)
+    with pytest.raises(ValueError, match="Regular outline mismatch"):
+        check(3 / 7, MAX_RESIDUAL + 1)
+    with pytest.raises(ValueError, match="Endpoint outline mismatch.*800"):
+        check(1, 1)
+    synthetic_ttf["glyf"]["uni4E00"].coordinates[1] = (1000, 1)
+    with pytest.raises(ValueError, match="Endpoint outline mismatch.*100"):
+        check(1, -1)

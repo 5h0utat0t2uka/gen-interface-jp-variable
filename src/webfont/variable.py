@@ -3,9 +3,9 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from fontTools.ttLib import TTFont
-from fontTools.unicodedata import mirrored
+from fontTools.unicodedata import mirrored, script
 
-from variable.build import FAMILY, axis_check, licenses, verify_font
+from variable.build import FAMILY, THIN_BOUNDS, THIN_FILE, axis_check, licenses, verify_font
 from webfont import build as web
 from webfont.calibrate import LATIN_BOUNDS
 from webfont.coverage import check_coverage, references, variation_sequences
@@ -39,8 +39,13 @@ def entries(path, out, *, mapped_path=None, reference=False, lite=False):
         if rebase and mapped_path is None:
             raise ValueError("Missing mapped web font")
         source = mapped_path if rebase else path
+        regular = None
+        if rebase and any(script(chr(cp)) in {"Hani", "Hira", "Kana"} for cp in group.codepoints):
+            source = Path(mapped_path).with_name(THIN_FILE)
+            if {0x2026, 0x2027}.intersection(group.codepoints):
+                regular = str(mapped_path)
         yield web.SubsetTask(str(source), str(out / url), group.codepoints, rebase, lite,
-                             latin=not reference and group.name == "latin"), css
+                             latin=not reference and group.name == "latin", regular_source=regular), css
 
 
 def build_web(path, out, jobs, *, mapped_path=None, reference=False, lite=False):
@@ -59,13 +64,13 @@ def check_subset_cmap(actual, points, supported):
     return expected <= actual <= expected | mirrors
 
 
-def check_regrouping(mapped_path, tasks, lite):
+def check_regrouping(thin_path, tasks, lite):
     # Splitting this real sample away from its neighbours used to change
     # eleven outlines. Find the originals by code point, never by file number.
     points = tuple(map(ord, "衛謝迷逃遅隠露養駐麗齢ＥＭ"))
     with TemporaryDirectory() as work:
         probe = Path(work) / "regrouped.woff2"
-        web.build_woff2_subset(web.SubsetTask(str(mapped_path), str(probe), points, True, lite))
+        web.build_woff2_subset(web.SubsetTask(str(thin_path), str(probe), points, True, lite))
         with TTFont(probe) as regrouped:
             for task in tasks:
                 common = set(points).intersection(task.codepoints)
@@ -88,9 +93,12 @@ def check(path, out, *, mapped_path=None, reference=False, lite=False):
         from webfont.metrics import check_latin, check_metrics
 
         verify_font(mapped_path)
+        thin_path = mapped_path.with_name(THIN_FILE)
+        verify_font(thin_path, thin=True)
         desktop = hb.Font(hb.Face(path.read_bytes()))
         mapped = hb.Font(hb.Face(mapped_path.read_bytes()))
-        if desktop.face.unicodes != mapped.face.unicodes:
+        thin = hb.Font(hb.Face(thin_path.read_bytes()))
+        if not desktop.face.unicodes == mapped.face.unicodes == thin.face.unicodes:
             raise ValueError("Mapped and desktop character sets differ")
     with TTFont(path) as font:
         original = font.getBestCmap()
@@ -99,9 +107,12 @@ def check(path, out, *, mapped_path=None, reference=False, lite=False):
     tasks, rules = zip(*entries(path, out, mapped_path=mapped_path, reference=reference, lite=lite))
     for task in tasks:
         target, points = task.target, task.codepoints
+        is_thin = task.rebase and Path(task.source).name == THIN_FILE
         with TTFont(target) as font:
             if task.latin:
                 axis_check(font, weight_bounds=LATIN_BOUNDS)
+            elif is_thin:
+                axis_check(font, weight_bounds=THIN_BOUNDS)
             else:
                 axis_check(font)
             if ("avar" in font) != (task.rebase or task.latin):
@@ -122,11 +133,11 @@ def check(path, out, *, mapped_path=None, reference=False, lite=False):
                     if unexpected:
                         raise ValueError(f"Unexpected Lite features in {target}: {sorted(unexpected)}")
                 if task.rebase:
-                    check_metrics(mapped, font, points, lite=lite, desktop=desktop)
+                    check_metrics(thin if is_thin else mapped, font, points, lite=lite, desktop=desktop)
                 else:
                     check_latin(desktop, font, points, lite=lite)
     if not reference:
-        check_regrouping(mapped_path, tasks, lite)
+        check_regrouping(thin_path, tasks, lite)
     if len(list((out / "w").glob("*.woff2"))) != len(rules):
         raise ValueError("Unexpected WOFF2 files in output")
     if (out / "variable.css").read_text(encoding="utf-8") != "".join(rules):

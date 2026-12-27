@@ -53,7 +53,7 @@
             src = lib.fileset.toSource {
               root = ./.;
               fileset = lib.fileset.unions (
-                if lib.elem name [ "masters" "variable" "mapped" ] then fontFiles
+                if lib.elem name [ "masters" "web-masters" "variable" ] then fontFiles
                 else webFiles ++ lib.optionals (name == "tests") [ ./tests ./benchmarks ./scripts/package_release.py ]
               );
             };
@@ -68,17 +68,19 @@
             '';
             dontInstall = true;
           };
-          masters = build "masters" ''
-            python -m font.build all --jobs "$jobs"
+          mkMasters = name: flags: build name ''
+            python -m font.build all ${flags} --jobs "$jobs"
             mv dist/ttf "$out"
           '';
-          mkVariable = name: flags: build name ''
+          masters = mkMasters "masters" "";
+          webMasters = mkMasters "web-masters" "--web";
+          mkVariable = name: inputs: flags: build name ''
             mkdir -p dist
-            ln -s ${masters} dist/ttf
+            ln -s ${inputs} dist/ttf
             python -m variable.build font ${flags} --output "$out"
           '';
-          variable = mkVariable "variable" "";
-          mapped = mkVariable "mapped" "--mapped";
+          variable = mkVariable "variable" masters "";
+          mapped = mkVariable "mapped" webMasters "--mapped";
           webInputs = "--input ${variable} --mapped-input ${mapped}";
           webfont = build "webfont" ''
             python -m variable.build web ${webInputs} --output "$out" --jobs "$jobs"
@@ -140,7 +142,10 @@
             fonts = build "verify" ''
               mkdir -p dist
               ln -s ${masters} dist/ttf
-              python ${./scripts/check_masters.py} ${variable} ${mapped}
+              python ${./scripts/check_masters.py} ${variable}
+              unlink dist/ttf
+              ln -s ${webMasters} dist/ttf
+              python ${./scripts/check_masters.py} ${mapped}
               python -m variable.build check ${webInputs} --output ${webfont}
               touch "$out"
             '';

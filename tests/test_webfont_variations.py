@@ -183,3 +183,18 @@ def test_compact_metrics_keeps_all_four_phantoms_and_moving_outlines():
         assert layer.coordinates == [None] * 3 + dense[-4:]
         assert iup_delta(layer.coordinates, coords, [2]) == dense
     assert layers[-1].coordinates == moving
+
+
+def test_thin_keeps_exact_endpoint_without_quantizing_or_moving_metrics():
+    layers = _layers()
+    for i, layer in enumerate(layers):
+        layer.axes = {"wght": (i / 7, (i + 1) / 7, 1)}
+        layer.coordinates[:3] = [(0, 0)] * 3
+    layers[-1].coordinates[0] = (91, -5)
+    rebased = _rebase(layers)
+    assert rebased[-1].axes == {"wght": (0, 1, 1)}
+    assert rebased[-1].coordinates[0] == (91, -5)
+    for t in [0, 1] + [i / 64 for i in range(1, 64)]:
+        before, after = _delta(layers, t), _delta(rebased, t)
+        assert after[:6] == pytest.approx(before[:6], abs=0 if t in (0, 1) else 0.5 + 1e-10)
+        assert after[6:] == pytest.approx(before[6:], abs=1e-10)

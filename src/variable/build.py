@@ -4,6 +4,7 @@ import logging
 import shutil
 from pathlib import Path
 
+import uharfbuzz as hb
 from fontTools import varLib
 from fontTools.designspaceLib import DesignSpaceDocument
 from fontTools.ttLib import TTFont
@@ -13,6 +14,9 @@ from font import build as base
 FAMILY = "Gen Interface JP Variable"
 STEM = FAMILY.replace(" ", "")
 FILE = STEM + ".ttf"
+THIN_FILE = STEM + "-Thin.ttf"
+REGULAR_BOUNDS = (100, 400, 800)
+THIN_BOUNDS = (100, 100, 800)
 ROOT = Path(base.ROOT)
 TEXT = base.FAMILIES["normal"]["interOpsz"]
 DISPLAY = base.FAMILIES["display"]["interOpsz"]
@@ -35,10 +39,27 @@ def licenses(out):
     )
 
 
-def designspace(*, mapped=False):
+def _normalized_weight(font, weight):
+    font.set_variations({"wght": weight})
+    return font.get_var_coords_normalized()[0]
+
+
+def _thin_mapping(font, weights):
+    # Normalize the input knots with fvar alone. Rounding directly to
+    # 2.14 can miss a knot after the shaper's intermediate 16.16 step.
+    raw = font["fvar"].compile(font)
+    plain = hb.Font(hb.Face.create_for_tables(lambda _, tag, data: raw if tag == "fvar" else b"", None))
+    return {-1: -1, **{_normalized_weight(plain, w): pos for w, pos in weights}}
+
+
+def designspace(*, mapped=False, thin=False):
     space = DesignSpaceDocument()
-    axis = space.addAxisDescriptor(name="Weight", tag="wght", minimum=100, default=400, maximum=800)
-    if mapped:
+    axis = space.addAxisDescriptor(name="Weight", tag="wght", minimum=100, default=100 if thin else 400, maximum=800)
+    if thin:
+        # Use the exact 2.14 peaks seen by the shaper on the source font.
+        noto = hb.Font(hb.Face(Path(base.NOTO_VARIABLE).read_bytes()))
+        axis.map = [(w, _normalized_weight(noto, n)) for w, _, n in base.WEIGHTS]
+    elif mapped:
         # Noto's fvar + avar define design coordinates. Keep the public weights
         # and sample the map only at the eight weights, including Regular.
         with TTFont(base.NOTO_VARIABLE) as noto:
@@ -90,7 +111,14 @@ def normalize_marks(font):
 
 
 def build_font(out, *, mapped=False):
-    space = designspace(mapped=mapped)
+    licenses(out)
+    _build_font(out / FILE, mapped=mapped)
+    if mapped:
+        _build_font(out / THIN_FILE, mapped=True, thin=True)
+
+
+def _build_font(path, *, mapped, thin=False):
+    space = designspace(mapped=mapped, thin=thin)
     fonts = varLib.load_masters(space)
     reference = space.findDefault().font
     for src, font in zip(space.sources, fonts):
@@ -103,34 +131,46 @@ def build_font(out, *, mapped=False):
     log.addHandler(guard)
     try:
         vf, _, _ = varLib.build(space, optimize=False)
+        if thin:
+            from webfont.advances import build_hvar
+
+            weights = space.axes[0].map
+            vf["avar"].segments["wght"] = _thin_mapping(vf, weights)
+            build_hvar(vf, fonts, [pos for _, pos in weights], path.with_name(FILE))
     finally:
         log.removeHandler(guard)
         for font in fonts:
             font.close()
+    style = "Thin" if thin else "Regular"
+    full_name = FAMILY + " Thin" if thin else FAMILY
+    postscript = f"{STEM}-{style}"
     names = vf["name"]
     # Leave original copyright, authorship and license records intact.
     for key in (1, 2, 3, 4, 6, 8, 11, 16, 17, 21, 22, 25):
         names.removeNames(nameID=key)
     for key, value in {
-        1: FAMILY, 2: "Regular", 3: f"{vf['head'].fontRevision:.3f};{STEM}-Regular",
-        4: FAMILY, 6: STEM + "-Regular", 16: FAMILY, 17: "Regular", 25: STEM,
+        1: full_name, 2: "Regular", 3: f"{vf['head'].fontRevision:.3f};{postscript}",
+        4: full_name, 6: postscript, 16: FAMILY, 17: style, 25: STEM,
     }.items():
         names.setName(value, key, 3, 1, 0x409)
-    base._validate_font_integrity(vf, FILE)
-    licenses(out)
-    vf.save(out / FILE)
-    verify_font(out / FILE)
+    base._validate_font_integrity(vf, path.name)
+    vf.save(path)
+    verify_font(path, thin=thin)
+    if thin:
+        actual = hb.Font(hb.Face(path.read_bytes()))
+        if any(_normalized_weight(actual, w) != pos for w, pos in weights):
+            raise ValueError("Serialized Japanese weight mapping missed a master")
 
 
-def axis_check(font, *, weight_bounds=(100, 400, 800)):
+def axis_check(font, *, weight_bounds=REGULAR_BOUNDS):
     axes = [(a.axisTag, a.minValue, a.defaultValue, a.maxValue) for a in font["fvar"].axes]
     if axes != [("wght", *weight_bounds), ("opsz", TEXT, TEXT, DISPLAY)] or "gvar" not in font:
         raise ValueError(f"Unexpected variation data: {axes}")
 
 
-def verify_font(path):
+def verify_font(path, *, thin=False):
     with TTFont(path) as font:
-        axis_check(font)
+        axis_check(font, weight_bounds=THIN_BOUNDS if thin else REGULAR_BOUNDS)
         cmap = font.getBestCmap()
         for char in "Aか日":
             name = cmap[ord(char)]
@@ -148,7 +188,7 @@ if __name__ == "__main__":
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--jobs", type=int, default=2)
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--mapped", action="store_true", help="Build the intermediate TTF with Noto weight mapping")
+    mode.add_argument("--mapped", action="store_true", help="Build Regular and Thin intermediates with Noto weight mapping")
     parser.add_argument("--mapped-input", type=Path, help="Intermediate TTF directory for non-Latin web subsets")
     mode.add_argument("--lite", action="store_true", help="Omit vertical layout and discretionary ligatures")
     mode.add_argument("--reference", action="store_true", help="Use the original Google-based split for comparison")

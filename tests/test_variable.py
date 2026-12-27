@@ -42,7 +42,7 @@ def test_variable_css(monkeypatch, tmp_path):
         assert task.target.endswith(".woff2")
         assert task.latin == (ord("A") in points)
         assert task.rebase == (ord("A") not in points)
-        assert task.source == ("mapped.ttf" if task.rebase else "font.ttf")
+        assert task.source == (build.THIN_FILE if task.rebase else "font.ttf")
         assert "font-weight:100 800;" in rule
         assert "unicode-range:U+" in rule
         assert not covered.intersection(points)
@@ -105,3 +105,28 @@ def test_mapped_axis_preserves_css_weights_and_tracks_noto_design_coordinates():
     assert axis.map_forward(100) == 0
     assert axis.map_forward(400) == 0.5005035400390625
     assert axis.map_forward(800) == 1
+
+
+def test_thin_axis_keeps_noto_peaks_and_css_weights():
+    space = build.designspace(mapped=True, thin=True)
+    axis = space.axes[0]
+    assert space.findDefault().name == "Thin"
+    assert (axis.minimum, axis.default, axis.maximum) == build.THIN_BOUNDS
+    assert axis.map == [
+        (weight, peak / 16384) for weight, peak in zip(
+            range(100, 801, 100), (0, 2228, 5358, 8200, 10527, 12600, 14582, 16384), strict=True,
+        )
+    ]
+    assert [source.location for source in space.sources] == [inst.location for inst in space.instances]
+
+
+def test_japanese_source_is_selected_from_coverage(monkeypatch, tmp_path):
+    groups = ["①☆", "か…‧", "字", "カ"]
+    monkeypatch.setattr(webfont, "plan", lambda *args, **kwargs: [
+        WebFontSubset(str(index), tuple(map(ord, chars)), "test") for index, chars in enumerate(groups)
+    ])
+    regular = tmp_path / build.FILE
+    thin = tmp_path / build.THIN_FILE
+    tasks, _ = zip(*webfont.entries("font.ttf", tmp_path, mapped_path=regular))
+    assert [task.source for task in tasks] == [str(regular), str(thin), str(thin), str(thin)]
+    assert [task.regular_source for task in tasks] == [None, str(regular), None, None]

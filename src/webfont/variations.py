@@ -1,6 +1,7 @@
 """Re-encode the weight-only part of two-axis gvar deltas for better WOFF2 compression."""
 
 from fontTools.ttLib.tables.TupleVariation import TupleVariation
+from fontTools.varLib.iup import iup_delta
 
 MAX_RESIDUAL = 3  # font units per outline coordinate at 2048 UPM
 
@@ -81,21 +82,22 @@ def rebase_variations(font, *, preserve=frozenset(), linearize=True, bounds=(-1,
         layers = [layer for layer in variations[name] if "opsz" not in layer.axes]
         if len(layers) != 7 or glyf[name].isComposite():
             continue
-        light, bold = layers[:3], layers[3:]
-        if not _matches_side(light, bounds[0]) or not _matches_side(bold, bounds[1]):
-            continue
         if any(None in layer.coordinates for layer in layers):
             continue
-        # Either simplify the whole glyph or retain corrections on both sides.
-        left_side = _rebase_side(light, linear_only=True) if linearize else None
-        right_side = _rebase_side(bold, linear_only=True) if linearize else None
-        if left_side is None or right_side is None:
-            left_side = _rebase_side(light)
-            right_side = _rebase_side(bold)
-        left, thin = left_side
-        right, heavy = right_side
+        if _matches_side(layers, 1):
+            sides = (layers,)  # Thin is the minimum, so there is only one ramp.
+        elif _matches_side(layers[:3], bounds[0]) and _matches_side(layers[3:], bounds[1]):
+            sides = (layers[:3], layers[3:])
+        else:
+            continue
+        # Either simplify the whole glyph or retain corrections on every side.
+        encoded = [_rebase_side(side, linear_only=True) for side in sides] if linearize else []
+        if not encoded or None in encoded:
+            encoded = [_rebase_side(side) for side in sides]
+        residuals = [layer for corrections, _ in encoded for layer in corrections]
+        ramps = [layer for _, ramp in encoded for layer in ramp]
         optical = [layer for layer in variations[name] if "opsz" in layer.axes]
-        variations[name] = left + right + thin + heavy + optical
+        variations[name] = residuals + ramps + optical
 
 
 def compact_metrics(font):
@@ -108,3 +110,33 @@ def compact_metrics(font):
             # IUP infers zero on untouched contours and on omitted phantoms.
             # Leave all nonzero metrics on their original axis supports.
             layer.coordinates = [None] * (len(coords) - 4) + [p or (0, 0) for p in coords[-4:]]
+
+
+def _exact_iup(layer, coords, ends):
+    original = layer.coordinates
+    if None in original:
+        return False
+    layer.optimize(coords, ends, tolerance=0)
+    if None not in layer.coordinates:
+        return False
+    # Keep the four phantom points explicit, including zeros. Reconstruct
+    # every omitted point before allowing a sparse tuple into the font.
+    layer.coordinates[-4:] = original[-4:]
+    if iup_delta(layer.coordinates, coords, ends) != original:
+        layer.coordinates = original
+        return False
+    return True
+
+
+def optimize_outlines(font):
+    """Never let the size of a neighbouring glyph choose a different curve."""
+    glyphs = font["glyf"]
+    for name, layers in font["gvar"].variations.items():
+        glyph = glyphs[name]
+        if not layers or glyph.numberOfContours <= 0:
+            continue
+        # Apply the same lossless rule even to substitutions. A kana ligature
+        # can also be reachable as an encoded square or a vertical alternate.
+        coords = list(glyph.coordinates) + [(0, 0)] * 4
+        for layer in layers:
+            _exact_iup(layer, coords, glyph.endPtsOfContours)
