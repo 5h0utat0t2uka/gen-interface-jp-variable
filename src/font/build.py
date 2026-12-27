@@ -21,19 +21,23 @@ Families:
   - Gen Interface JP Display : InterDisplay + proportional Noto, tracking +0
 
 The variable builder combines both families as optical-size masters from dist/ttf/.
+With --precise, stage 5 also replaces Japanese outlines directly from the Noto
+instance before its coordinates have been rounded to the intermediate TTF grid.
 """
 
 from __future__ import annotations
 
 import argparse
 import copy
-from contextlib import contextmanager
+from collections.abc import Iterator
+from contextlib import contextmanager, nullcontext
 import logging
 import os
 import sys
 
 from fontTools.ttLib import TTFont
 from fontTools.ttLib.reorderGlyphs import reorderGlyphs
+from fontTools.ttLib.tables._g_l_y_f import GlyphCoordinates
 from fontTools.varLib import instancer
 from merge_fonts import merge_fonts, parse_codepoint_list
 from parallel import run_parallel
@@ -969,6 +973,69 @@ def _scale_vertical_body_metrics(
     return adjusted
 
 
+def _write_noto_geometry(
+    final: TTFont, prop: TTFont, noto: TTFont, latin: set[str],
+    normal_shifts: dict[str, float], shifts: dict[str, float],
+) -> None:
+    """Use the merge for layout and advances, and vendor Noto for geometry."""
+    upm = TARGET_UPM / noto["head"].unitsPerEm
+    baseline = _scale_design_unit(BASELINE_OFFSET)
+    body = _vertical_body_glyphs(final)
+    middle_dot = noto.getBestCmap()[0x30FB]
+    # The merge retains base GIDs even when dropping cmap entries makes
+    # post-format-3 names anonymous. Preserved copies are appended as .orig.
+    final_order = final.getGlyphOrder()
+    sources = {}
+    for gid, prop_name in enumerate(prop.getGlyphOrder()):
+        name = final_order[gid]
+        if name != prop_name and not (
+            name == f"glyph{gid:05d}" and not prop["glyf"][prop_name].numberOfContours
+        ):
+            raise ValueError(f"Base GID {gid} changed from {prop_name!r} to {name!r}")
+        sources[name] = prop_name
+    sources.update({
+        name: name.removesuffix(".orig")
+        for name in final_order if name.endswith(".orig")
+    })
+    for name, prop_name in sources.items():
+        if name in latin:
+            continue
+
+        source = middle_dot if prop_name == "uni30FB" else prop_name
+        original = noto["glyf"][source]
+        if original.isComposite():
+            raise ValueError(f"Unsupported composite Noto glyph: {source}")
+        points = getattr(original, "coordinates", ())
+        origin = getattr(original, "yMax", 0) + noto["vmtx"][source][1]
+        visible = prop["glyf"][prop_name].numberOfContours != 0
+        if visible:
+            glyph = copy.copy(original)
+            # Both optical sizes share the rounded Normal outline. Applying
+            # the Display offset as one integer translation keeps even a
+            # fractional tracking change from deforming the contours.
+            shift = normal_shifts[prop_name]
+            move = round(SCALE * upm * (shifts[prop_name] - shift))
+            glyph.coordinates = GlyphCoordinates([
+                (round(SCALE * (upm * (x + shift))) + move, round(SCALE * upm * y + baseline))
+                for x, y in points
+            ])
+            glyph.recalcBounds(final["glyf"])
+            final["glyf"][name] = glyph
+        final["hmtx"][name] = final["hmtx"][name][0], getattr(final["glyf"][name], "xMin", 0)
+
+        advance = prop["vmtx"][prop_name][0]
+        if name in body:
+            advance = round(advance * SCALE)
+            top = SCALE * upm * origin + baseline
+        else:
+            # Outside the body only the ink moves. Preserve the unscaled
+            # source TSB, including on slots whose ink was stripped.
+            ymax = max((y for _, y in points), default=0)
+            ink_top = SCALE * upm * ymax + baseline if visible else 0
+            top = ink_top + upm * (origin - ymax)
+        final["vmtx"][name] = advance, round(top) - _glyph_y_max(final, name)
+
+
 def _apply_vertical_tracking(
     font: TTFont,
     tracking: int,
@@ -1207,20 +1274,29 @@ def _apply_tracking(
     (for example U+3001 sharing a glyph with a non-kana codepoint) without walking cmap per
     glyph.
     """
+    for name, value in _tracking_values(font, tracking, tracking_kana, tracking_ignore):
+        aw, lsb = font["hmtx"][name]
+        font["hmtx"][name] = aw + value, lsb + value // 2
+
+
+def _tracking_values(
+    font: TTFont,
+    tracking: int,
+    tracking_kana: int | None,
+    tracking_ignore: list | tuple | set | None,
+) -> Iterator[tuple[str, int]]:
     hmtx = font["hmtx"]
     ignore_glyphs = _glyphs_for_codepoints(font, tracking_ignore)
     reverse_cmap = _reverse_cmap(font)
     for glyph_name in font.getGlyphOrder():
-        aw, lsb = hmtx[glyph_name]
-        if aw == 0:
+        if hmtx[glyph_name][0] == 0:
             continue
         if glyph_name in ignore_glyphs:
             continue
         t = tracking
         if tracking_kana is not None and _is_kana_or_punct(glyph_name, reverse_cmap):
             t = tracking_kana
-        half = t // 2
-        hmtx[glyph_name] = (aw + t, lsb + half)
+        yield glyph_name, t
 
 
 # ---------------------------------------------------------------------------
@@ -1259,11 +1335,19 @@ def _apply_glyph_spacing(font: TTFont, spacing: dict | None) -> int:
     renamed glyphs must be resolved from codepoints rather than inferred from
     glyph names.
     """
+    adjusted = 0
+    for name, left, right in _spacing_values(font, spacing):
+        aw, lsb = font["hmtx"][name]
+        font["hmtx"][name] = aw + left + right, lsb + left
+        adjusted += 1
+    return adjusted
+
+
+def _spacing_values(font: TTFont, spacing: dict | None) -> Iterator[tuple[str, int, int]]:
     if not spacing:
-        return 0
+        return
     cmap = font.getBestCmap() or {}
     hmtx = font["hmtx"]
-    adjusted = 0
     for key, deltas in spacing.items():
         if isinstance(key, str):
             if len(key) != 1:
@@ -1286,12 +1370,26 @@ def _apply_glyph_spacing(font: TTFont, spacing: dict | None) -> int:
         glyph_name = cmap.get(cp)
         if glyph_name is None:
             continue
-        aw, lsb = hmtx[glyph_name]
-        if aw == 0:
+        if hmtx[glyph_name][0] == 0:
             continue
-        hmtx[glyph_name] = (aw + lsb_delta + rsb_delta, lsb + lsb_delta)
-        adjusted += 1
-    return adjusted
+        yield glyph_name, lsb_delta, rsb_delta
+
+
+def _outline_shifts(
+    font: TTFont, family: dict, placements: dict[str, tuple[int, int]],
+) -> dict[str, float]:
+    """Keep horizontal placement in Noto units, independent of rounded hmtx."""
+    reduced = _glyphs_for_codepoints(font, family["runtimePalt"])
+    shifts = dict.fromkeys(font.getGlyphOrder(), 0.0)
+    for name, (x, _) in placements.items():
+        shifts[name] = x * (RUNTIME_PALT_BASE_SCALE if name in reduced else 1)
+    for name, value in _tracking_values(
+        font, family["tracking"], family["trackingKana"], family["trackingIgnore"],
+    ):
+        shifts[name] += value / 2
+    for name, left, _ in _spacing_values(font, family["glyphSpacing"]):
+        shifts[name] += left
+    return shifts
 
 
 @contextmanager
@@ -1438,7 +1536,10 @@ def _bake_noto_instance(weight_num: int, weight_name: str, noto_wght: int) -> st
     return inst_path
 
 
-def build_family(family: dict, weight_num: int, weight_name: str, inst_path: str) -> str:
+def build_family(
+    family: dict, weight_num: int, weight_name: str, inst_path: str,
+    *, source_noto: TTFont | None = None,
+) -> str:
     """Build one family at one weight from a baked Noto instance.
 
     Pipeline (after the shared Noto bake):
@@ -1494,9 +1595,10 @@ def build_family(family: dict, weight_num: int, weight_name: str, inst_path: str
     # Use Noto's baseline palt for every weight. Thin through SemiBold carry
     # identical vendor palt values, while Bold / ExtraBold switch to a heavier
     # FeatureVariation set that looks too tight for this UI family.
-    palt_data = _scale_design_adjustments(_get_baseline_palt(), font_upm)
-    if split_source in palt_data:
-        palt_data["uni30FB"] = palt_data[split_source]
+    placements = _get_baseline_palt().copy()
+    if split_source in placements:
+        placements["uni30FB"] = placements[split_source]
+    palt_data = _scale_design_adjustments(placements, font_upm)
     ss09_punctuation_by_codepoint = _runtime_palt_residuals_by_codepoint(
         _feature_adjustments_for_codepoints(
             font,
@@ -1531,6 +1633,11 @@ def build_family(family: dict, weight_num: int, weight_name: str, inst_path: str
         reduced_palt=ss09_punctuation_glyphs,
         reduced_palt_scale=RUNTIME_PALT_BASE_SCALE,
     )
+    if source_noto is not None:
+        normal_shifts = _outline_shifts(font, FAMILIES["normal"], placements)
+        shifts = normal_shifts
+        if family is not FAMILIES["normal"]:
+            shifts = _outline_shifts(font, family, placements)
     _apply_tracking(font, tracking, tracking_kana, family["trackingIgnore"])
     spacing_adjusted = _apply_glyph_spacing(
         font,
@@ -1593,6 +1700,14 @@ def build_family(family: dict, weight_num: int, weight_name: str, inst_path: str
             )
             if vertical_body_adjusted:
                 print(f"          Vertical body metrics: {vertical_body_adjusted} glyph(s) adjusted")
+            if source_noto is not None:
+                with TTFont(inter_path) as inter:
+                    cmap = final_font.getBestCmap()
+                    excluded = parse_codepoint_list(SUB_EXCLUDE_CODEPOINTS)
+                    inter_codes = inter.getBestCmap().keys() - excluded
+                    latin = {cmap[cp] for cp in inter_codes}
+                _write_noto_geometry(final_font, font, source_noto, latin, normal_shifts, shifts)
+            # ss09 copies the finished outlines with integer final-unit offsets.
             _install_final_ss09_features(
                 final_font,
                 _scale_feature_adjustments(ss09_punctuation_by_codepoint, SCALE),
@@ -1620,13 +1735,19 @@ def build_weight(
     weight_num: int,
     weight_name: str,
     noto_wght: int,
+    *,
+    precise: bool = False,
 ) -> list[str]:
     """Bake Noto once for a weight, then build each requested family from it."""
     inst_path = _bake_noto_instance(weight_num, weight_name, noto_wght)
-    return [
-        build_family(FAMILIES[family_key], weight_num, weight_name, inst_path)
-        for family_key in family_keys
-    ]
+    # Precision masters need the fractional source points before the first TTF save.
+    with TTFont(NOTO_VARIABLE) if precise else nullcontext() as noto:
+        if precise:
+            instancer.instantiateVariableFont(noto, {"wght": noto_wght}, inplace=True)
+        return [
+            build_family(FAMILIES[key], weight_num, weight_name, inst_path, source_noto=noto)
+            for key in family_keys
+        ]
 
 
 # ---------------------------------------------------------------------------
@@ -1659,6 +1780,11 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
             "Number of parallel weight jobs. Each job bakes Noto once and "
             "builds every selected family; use 8 for the full matrix."
         ),
+    )
+    parser.add_argument(
+        "--precise",
+        action="store_true",
+        help="Write masters with single-rounded Japanese outlines to dist/ttf.",
     )
     args = parser.parse_args(argv)
     if args.jobs < 1:
@@ -1702,13 +1828,14 @@ def _task_outputs(task: BuildTask) -> list[str]:
     return [_final_ttf_path(FAMILIES[key], weight_name) for key in family_keys]
 
 
-def _parallel_task_command(task: BuildTask) -> list[str]:
+def _parallel_task_command(task: BuildTask, *, precise: bool = False) -> list[str]:
     family_keys, _weight_num, weight_name, _noto_wght = task
     selection = family_keys[0] if len(family_keys) == 1 else "all"
     return [
         sys.executable,
         "-m",
         "font.build",
+        *(["--precise"] if precise else []),
         "--jobs",
         "1",
         selection,
@@ -1723,6 +1850,7 @@ def main():
 
         python -m font.build                       # everything
         python -m font.build --jobs 8              # everything in parallel
+        python -m font.build all --precise --jobs 8    # Precision masters in dist/ttf
         python -m font.build normal                # all weights of one family
         python -m font.build normal Regular Bold   # a slice
         python -m font.build all 400 700           # by weight, both families
@@ -1748,13 +1876,13 @@ def main():
     if cli_args.jobs == 1 or len(tasks) == 1:
         for index, task in enumerate(tasks, 1):
             print(f"\n[{index}/{len(tasks)}] {_task_label(task)}...")
-            for path in build_weight(*task):
+            for path in build_weight(*task, precise=cli_args.precise):
                 print(f"  -> {path}")
     else:
         jobs = min(cli_args.jobs, len(tasks))
         print(f"\nRunning {len(tasks)} weight job(s) with {jobs} worker(s).", flush=True)
         run_parallel(
-            [_parallel_task_command(task) for task in tasks],
+            [_parallel_task_command(task, precise=cli_args.precise) for task in tasks],
             jobs,
             [_task_label(task) for task in tasks],
         )

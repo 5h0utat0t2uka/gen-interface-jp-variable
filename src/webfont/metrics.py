@@ -9,6 +9,7 @@ from fontTools.pens.recordingPen import RecordingPen
 
 from font.build import INTER_VARIABLE, WEIGHTS
 from variable.build import DISPLAY, TEXT
+from variable.variations import MAX_RESIDUAL
 from webfont.calibrate import GRID, inter_weight
 from webfont.coverage import COMBINING_MARKS, variation_sequences
 from webfont.inter import QUOTE_ALIASES
@@ -24,14 +25,20 @@ _LATIN_FEATURES = (
 )
 
 
-def _check_regular(source, web, src_gid, web_gid, cp, location):
-    from fontTools.pens.recordingPen import RecordingPen
-
-    before, after = RecordingPen(), RecordingPen()
-    source.draw_glyph_with_pen(src_gid, before)
-    web.draw_glyph_with_pen(web_gid, after)
-    if before.value != after.value:
-        raise ValueError(f"Regular outline mismatch U+{cp:04X} at {location}")
+def _check_outline(source, web, src_gid, web_gid, cp, location, tolerance):
+    before, after = _outline(source, src_gid), _outline(web, web_gid)
+    if before == after:
+        return
+    if tolerance and len(before) == len(after) and all(
+        op == other and len(a) == len(b) and all(
+            abs(x - u) <= tolerance and abs(y - v) <= tolerance
+            for (x, y), (u, v) in zip(a, b)
+        )
+        for (op, a), (other, b) in zip(before, after)
+    ):
+        return
+    label = "Regular" if location["wght"] == 400 else "Endpoint"
+    raise ValueError(f"{label} outline mismatch U+{cp:04X} at {location}")
 
 
 def _positions(font, text, features, *, vertical=False):
@@ -62,6 +69,9 @@ def _web_font(subset):
 def check_metrics(source, subset, points, *, lite=False, desktop=None):
     """Compare the CSS-assigned characters, ignoring any extra BiDi mirrors."""
     web = _web_font(subset)
+    # Regular is interpolated on the Thin ramp. Both endpoints must stay exact.
+    thin = any(a.tag == "wght" and a.default_value == 100 for a in source.face.axis_infos)
+    tolerances = {100: 0, 400: MAX_RESIDUAL, 800: 0} if thin else {400: 0}
     variants = []
     for (cp, selector), glyph in variation_sequences(subset).items():
         before = source.get_variation_glyph(cp, selector)
@@ -91,11 +101,10 @@ def check_metrics(source, subset, points, *, lite=False, desktop=None):
             actual = web.get_glyph_h_advance(web_gid)
             if actual != expected:
                 raise ValueError(f"Advance mismatch U+{cp:04X} at {location}: {expected} != {actual}")
-            # Subsetting must be exact against its own source. The change of
-            # design coordinates can move integer rounding by one font unit.
+            if weight in tolerances:
+                _check_outline(source, web, src_gid, web_gid, cp, location, tolerances[weight])
+            # Only the desktop comparison permits one unit of advance rounding.
             if desktop is not None:
-                if weight == 400:
-                    _check_regular(source, web, src_gid, web_gid, cp, location)
                 gid = desktop.get_nominal_glyph(cp)
                 if abs(desktop.get_glyph_h_advance(gid) - actual) > 1:
                     raise ValueError(f"Desktop advance mismatch U+{cp:04X} at {location}")
@@ -109,8 +118,8 @@ def check_metrics(source, subset, points, *, lite=False, desktop=None):
                 raise ValueError(f"Variation advance mismatch U+{cp:04X} at {location}")
             if not lite and source.get_glyph_v_advance(before) != web.get_glyph_v_advance(after):
                 raise ValueError(f"Vertical variation advance mismatch U+{cp:04X} at {location}")
-            if weight == 400:
-                _check_regular(source, web, before, after, cp, location)
+            if weight in tolerances:
+                _check_outline(source, web, before, after, cp, location, tolerances[weight])
 
         if not lite:
             for cp in COMBINING_MARKS.intersection(points):

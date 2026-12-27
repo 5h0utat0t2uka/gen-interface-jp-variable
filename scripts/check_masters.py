@@ -5,7 +5,7 @@ from pathlib import Path
 import uharfbuzz as hb
 
 from font import build as base
-from variable.build import FILE
+from variable.build import FILE, THIN_FILE
 from webfont.metrics import _positions
 
 
@@ -47,3 +47,6 @@ def check_font(path):
 if __name__ == "__main__":
     for directory in sys.argv[1:]:
         check_font(Path(directory) / FILE)
+        thin = Path(directory) / THIN_FILE
+        if thin.is_file():
+            check_font(thin)
