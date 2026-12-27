@@ -6,8 +6,8 @@ from fontTools.feaLib.builder import addOpenTypeFeaturesFromString
 from fontTools.fontBuilder import FontBuilder
 from fontTools.ttLib.tables.TupleVariation import TupleVariation
 
+from variable.variations import MAX_RESIDUAL
 from webfont.metrics import check_metrics
-from webfont.variations import MAX_RESIDUAL
 
 
 def test_latin_kerning_includes_spaces_digits_and_punctuation(synthetic_ttf):

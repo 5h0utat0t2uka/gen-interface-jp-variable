@@ -9,11 +9,11 @@ from fontTools.pens.recordingPen import RecordingPen
 
 from font.build import INTER_VARIABLE, WEIGHTS
 from variable.build import DISPLAY, TEXT
+from variable.variations import MAX_RESIDUAL
 from webfont.calibrate import GRID, inter_weight
 from webfont.coverage import COMBINING_MARKS, variation_sequences
 from webfont.inter import QUOTE_ALIASES
 from webfont.strategy import KANA_PUNCTUATION, LATIN
-from webfont.variations import MAX_RESIDUAL
 
 # Check intermediate weights on both sides of the default, including the
 # Latin hinting regression case at 675.

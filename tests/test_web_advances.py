@@ -9,8 +9,8 @@ from fontTools.varLib.models import piecewiseLinearMap, supportScalar
 from fontTools.varLib.varStore import VarStoreInstancer
 
 from variable.build import _normalized_weight, _thin_mapping, designspace
+from variable.variations import rebase_variations
 from webfont.advances import build_hvar, sync_advances
-from webfont.variations import rebase_variations
 
 
 def _build(font, thin):

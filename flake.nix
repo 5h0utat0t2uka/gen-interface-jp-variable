@@ -53,7 +53,10 @@
             src = lib.fileset.toSource {
               root = ./.;
               fileset = lib.fileset.unions (
-                if lib.elem name [ "masters" "web-masters" "variable" ] then fontFiles
+                if lib.elem name [ "masters" "precision-masters" "unmapped" "variable" ] then fontFiles
+                else if name == "mapped" then fontFiles ++ [
+                  ./src/webfont/__init__.py ./src/webfont/advances.py ./src/webfont/coverage.py
+                ]
                 else webFiles ++ lib.optionals (name == "tests") [ ./tests ./benchmarks ./scripts/package_release.py ]
               );
             };
@@ -73,15 +76,20 @@
             mv dist/ttf "$out"
           '';
           masters = mkMasters "masters" "";
-          webMasters = mkMasters "web-masters" "--web";
+          precisionMasters = mkMasters "precision-masters" "--precise";
           mkVariable = name: inputs: flags: build name ''
             mkdir -p dist
             ln -s ${inputs} dist/ttf
             python -m variable.build font ${flags} --output "$out"
           '';
-          variable = mkVariable "variable" masters "";
-          mapped = mkVariable "mapped" webMasters "--mapped";
-          webInputs = "--input ${variable} --mapped-input ${mapped}";
+          # Web Latin and the reference split need the original, unmapped axis.
+          unmapped = mkVariable "unmapped" masters "";
+          mapped = mkVariable "mapped" precisionMasters "--mapped";
+          variable = build "variable" ''
+            python -m variable.desktop --mapped-input ${mapped} --output "$out"
+          '';
+          webInputs = "--input ${unmapped} --mapped-input ${mapped}";
+          checkInputs = "--input ${variable} --mapped-input ${mapped}";
           webfont = build "webfont" ''
             python -m variable.build web ${webInputs} --output "$out" --jobs "$jobs"
           '';
@@ -89,8 +97,8 @@
             python -m variable.build web --lite ${webInputs} --output "$out" --jobs "$jobs"
           '';
           reference = build "webfont-reference" ''
-            python -m variable.build web --reference --input ${variable} --output "$out" --jobs "$jobs"
-            python -m variable.build check --reference --input ${variable} --output "$out"
+            python -m variable.build web --reference --input ${unmapped} --output "$out" --jobs "$jobs"
+            python -m variable.build check --reference --input ${unmapped} --output "$out"
           '';
           benchmark = pkgs.runCommand "gen-interface-jp-benchmark" { } ''
             ${env}/bin/python ${./benchmarks/benchmark.py} \
@@ -136,17 +144,17 @@
               touch "$out"
             '';
             fonts-lite = build "verify-lite" ''
-              python -m variable.build check --lite ${webInputs} --output ${webfont-lite}
+              python -m variable.build check --lite ${checkInputs} --output ${webfont-lite}
               touch "$out"
             '';
             fonts = build "verify" ''
               mkdir -p dist
               ln -s ${masters} dist/ttf
-              python ${./scripts/check_masters.py} ${variable}
+              python ${./scripts/check_masters.py} ${unmapped}
               unlink dist/ttf
-              ln -s ${webMasters} dist/ttf
-              python ${./scripts/check_masters.py} ${mapped}
-              python -m variable.build check ${webInputs} --output ${webfont}
+              ln -s ${precisionMasters} dist/ttf
+              python ${./scripts/check_masters.py} ${mapped} ${variable}
+              python -m variable.build check ${checkInputs} --output ${webfont}
               touch "$out"
             '';
           };

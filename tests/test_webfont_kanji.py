@@ -8,7 +8,7 @@ from fontTools.ttLib import TTFont, newTable
 from fontTools.ttLib.tables.TupleVariation import TupleVariation
 from fontTools.varLib.iup import iup_delta
 
-from webfont import variations
+from variable import variations
 from webfont.build import SubsetTask, build_woff2_subset
 from webfont.metrics import check_metrics
 

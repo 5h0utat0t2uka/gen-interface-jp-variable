@@ -11,8 +11,8 @@ from fontTools.varLib.varStore import (
 )
 
 from font.build import INTER_VARIABLE, WEIGHTS
+from variable.variations import rebase_variations
 from webfont.calibrate import LATIN_BOUNDS, inter_weight, weight_map
-from webfont.variations import rebase_variations
 
 # Inter assigns the same outlines to these modifier letters and the closing
 # quotes. Dropping the aliases can change quote rasterization in Chromium.
@@ -23,7 +23,7 @@ QUOTE_ALIASES = {0x02BC: 0x2019, 0x02EE: 0x201D}
 def _prepare_inter(inter, font, options):
     """Resolve merge-time aliases before loading tables that use glyph IDs."""
     if [a.axisTag for a in font["fvar"].axes] != ["wght", "opsz"] or "avar" in font:
-        raise ValueError("Expected the unmodified desktop axis for the Latin subset")
+        raise ValueError("Expected an unmapped intermediate for the Latin subset")
     if [a.axisTag for a in inter["fvar"].axes] != ["opsz", "wght"]:
         raise ValueError("Unexpected Inter axis order")
     if inter["head"].unitsPerEm != font["head"].unitsPerEm:
@@ -49,7 +49,7 @@ def _prepare_inter(inter, font, options):
 
 def _model(peaks):
     # The remaining glyphs (e.g. full-width alternates) were built on the
-    # desktop axis. Refit their existing deltas at all 16 master positions.
+    # unmapped axis. Refit their existing deltas at all 16 master positions.
     locations, targets = [], []
     for size in (0, 1):
         for w, _, _ in WEIGHTS:

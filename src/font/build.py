@@ -21,7 +21,7 @@ Families:
   - Gen Interface JP Display : InterDisplay + proportional Noto, tracking +0
 
 The variable builder combines both families as optical-size masters from dist/ttf/.
-With --web, stage 5 also replaces Japanese outlines directly from the Noto
+With --precise, stage 5 also replaces Japanese outlines directly from the Noto
 instance before its coordinates have been rounded to the intermediate TTF grid.
 """
 
@@ -1375,7 +1375,7 @@ def _spacing_values(font: TTFont, spacing: dict | None) -> Iterator[tuple[str, i
         yield glyph_name, lsb_delta, rsb_delta
 
 
-def _web_outline_shifts(
+def _outline_shifts(
     font: TTFont, family: dict, placements: dict[str, tuple[int, int]],
 ) -> dict[str, float]:
     """Keep horizontal placement in Noto units, independent of rounded hmtx."""
@@ -1538,7 +1538,7 @@ def _bake_noto_instance(weight_num: int, weight_name: str, noto_wght: int) -> st
 
 def build_family(
     family: dict, weight_num: int, weight_name: str, inst_path: str,
-    *, web_noto: TTFont | None = None,
+    *, source_noto: TTFont | None = None,
 ) -> str:
     """Build one family at one weight from a baked Noto instance.
 
@@ -1633,11 +1633,11 @@ def build_family(
         reduced_palt=ss09_punctuation_glyphs,
         reduced_palt_scale=RUNTIME_PALT_BASE_SCALE,
     )
-    if web_noto is not None:
-        normal_shifts = _web_outline_shifts(font, FAMILIES["normal"], placements)
+    if source_noto is not None:
+        normal_shifts = _outline_shifts(font, FAMILIES["normal"], placements)
         shifts = normal_shifts
         if family is not FAMILIES["normal"]:
-            shifts = _web_outline_shifts(font, family, placements)
+            shifts = _outline_shifts(font, family, placements)
     _apply_tracking(font, tracking, tracking_kana, family["trackingIgnore"])
     spacing_adjusted = _apply_glyph_spacing(
         font,
@@ -1700,13 +1700,13 @@ def build_family(
             )
             if vertical_body_adjusted:
                 print(f"          Vertical body metrics: {vertical_body_adjusted} glyph(s) adjusted")
-            if web_noto is not None:
+            if source_noto is not None:
                 with TTFont(inter_path) as inter:
                     cmap = final_font.getBestCmap()
                     excluded = parse_codepoint_list(SUB_EXCLUDE_CODEPOINTS)
                     inter_codes = inter.getBestCmap().keys() - excluded
                     latin = {cmap[cp] for cp in inter_codes}
-                _write_noto_geometry(final_font, font, web_noto, latin, normal_shifts, shifts)
+                _write_noto_geometry(final_font, font, source_noto, latin, normal_shifts, shifts)
             # ss09 copies the finished outlines with integer final-unit offsets.
             _install_final_ss09_features(
                 final_font,
@@ -1736,16 +1736,16 @@ def build_weight(
     weight_name: str,
     noto_wght: int,
     *,
-    web: bool = False,
+    precise: bool = False,
 ) -> list[str]:
     """Bake Noto once for a weight, then build each requested family from it."""
     inst_path = _bake_noto_instance(weight_num, weight_name, noto_wght)
-    # Web masters need the fractional source points before the first TTF save.
-    with TTFont(NOTO_VARIABLE) if web else nullcontext() as noto:
-        if web:
+    # Precision masters need the fractional source points before the first TTF save.
+    with TTFont(NOTO_VARIABLE) if precise else nullcontext() as noto:
+        if precise:
             instancer.instantiateVariableFont(noto, {"wght": noto_wght}, inplace=True)
         return [
-            build_family(FAMILIES[key], weight_num, weight_name, inst_path, web_noto=noto)
+            build_family(FAMILIES[key], weight_num, weight_name, inst_path, source_noto=noto)
             for key in family_keys
         ]
 
@@ -1782,9 +1782,9 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
         ),
     )
     parser.add_argument(
-        "--web",
+        "--precise",
         action="store_true",
-        help="Write Web masters with single-rounded Japanese outlines to dist/ttf.",
+        help="Write masters with single-rounded Japanese outlines to dist/ttf.",
     )
     args = parser.parse_args(argv)
     if args.jobs < 1:
@@ -1828,14 +1828,14 @@ def _task_outputs(task: BuildTask) -> list[str]:
     return [_final_ttf_path(FAMILIES[key], weight_name) for key in family_keys]
 
 
-def _parallel_task_command(task: BuildTask, *, web: bool = False) -> list[str]:
+def _parallel_task_command(task: BuildTask, *, precise: bool = False) -> list[str]:
     family_keys, _weight_num, weight_name, _noto_wght = task
     selection = family_keys[0] if len(family_keys) == 1 else "all"
     return [
         sys.executable,
         "-m",
         "font.build",
-        *(["--web"] if web else []),
+        *(["--precise"] if precise else []),
         "--jobs",
         "1",
         selection,
@@ -1850,7 +1850,7 @@ def main():
 
         python -m font.build                       # everything
         python -m font.build --jobs 8              # everything in parallel
-        python -m font.build all --web --jobs 8    # Web masters in dist/ttf
+        python -m font.build all --precise --jobs 8    # Precision masters in dist/ttf
         python -m font.build normal                # all weights of one family
         python -m font.build normal Regular Bold   # a slice
         python -m font.build all 400 700           # by weight, both families
@@ -1876,13 +1876,13 @@ def main():
     if cli_args.jobs == 1 or len(tasks) == 1:
         for index, task in enumerate(tasks, 1):
             print(f"\n[{index}/{len(tasks)}] {_task_label(task)}...")
-            for path in build_weight(*task, web=cli_args.web):
+            for path in build_weight(*task, precise=cli_args.precise):
                 print(f"  -> {path}")
     else:
         jobs = min(cli_args.jobs, len(tasks))
         print(f"\nRunning {len(tasks)} weight job(s) with {jobs} worker(s).", flush=True)
         run_parallel(
-            [_parallel_task_command(task, web=cli_args.web) for task in tasks],
+            [_parallel_task_command(task, precise=cli_args.precise) for task in tasks],
             jobs,
             [_task_label(task) for task in tasks],
         )

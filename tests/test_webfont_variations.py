@@ -5,7 +5,7 @@ import pytest
 from fontTools.ttLib.tables.TupleVariation import TupleVariation
 from fontTools.varLib.models import supportScalar
 
-from webfont.variations import rebase_variations
+from variable.variations import rebase_variations
 
 
 def _layers():
@@ -170,7 +170,7 @@ def test_compact_metrics_keeps_all_four_phantoms_and_moving_outlines():
     from types import SimpleNamespace
 
     from fontTools.varLib.iup import iup_delta
-    from webfont.variations import compact_metrics
+    from variable.variations import compact_metrics
 
     coords = [(0, 0), (100, 0), (50, 50)] + [(0, 0)] * 4
     dense = [(0, 0)] * 3 + [(1, 0), (0, 0), (0, 1), (0, -17)]

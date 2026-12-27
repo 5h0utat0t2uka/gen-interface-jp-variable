@@ -184,7 +184,8 @@ def verify_font(path, *, thin=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("font", "web", "check"))
-    parser.add_argument("--input", type=Path, default=ROOT / "dist/variable")
+    parser.add_argument("--input", type=Path,
+                        help="Unmapped TTF for web builds and reference checks, desktop TTF for release checks")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--jobs", type=int, default=2)
     mode = parser.add_mutually_exclusive_group()
@@ -205,9 +206,11 @@ if __name__ == "__main__":
         if args.mapped:
             parser.error("--mapped applies only to font")
         if args.reference and args.mapped_input:
-            parser.error("--reference uses only the desktop font")
+            parser.error("--reference uses only the unmapped font")
         if not args.reference and not args.mapped_input:
             parser.error("provide --mapped-input for non-Latin web subsets")
+        if args.input is None:
+            args.input = ROOT / ("dist/unmapped" if args.action == "web" or args.reference else "dist/variable")
         mapped_path = args.mapped_input / FILE if args.mapped_input else None
         if args.action == "web":
             build_web(args.input / FILE, args.output, args.jobs, mapped_path=mapped_path,

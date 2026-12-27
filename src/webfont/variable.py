@@ -34,7 +34,7 @@ def entries(path, out, *, mapped_path=None, reference=False, lite=False):
         ranges = web.format_unicode_range(group.codepoints).replace(", ", ",")
         css = (f'@font-face{{font-family:"{FAMILY}";font-style:normal;font-weight:100 800;'
                f'font-display:swap;src:url("./{url}") format("woff2");unicode-range:{ranges};}}\n')
-        # Latin starts from the desktop TTF and gets a dedicated Inter map after subsetting.
+        # Latin starts from the unmapped TTF and gets a dedicated Inter map after subsetting.
         rebase = not reference and group.name != "latin"
         if rebase and mapped_path is None:
             raise ValueError("Missing mapped web font")

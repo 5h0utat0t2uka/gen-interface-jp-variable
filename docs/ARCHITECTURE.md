@@ -31,10 +31,11 @@ cp -R result-webfont/. "$dest/"
 ## ビルドの流れ
 
 1. [flake.nix](../flake.nix) が `flake.lock` の Nix 入力と `uv.lock` の Python パッケージを使い、uv2nix で Python 3.13 の環境を構築します。元フォントと日本語の分割定義は `vendor/` に固定しています。
-2. [font.build](../src/font/build.py) が Inter Variable と Noto Sans JP から本文と Display の各 8 ウェイトの中間マスターを、デスクトップ用と Web 用に分けて作ります。これらはビルド中だけ使用します。
-3. [variable.build](../src/variable/build.py) が各マスターのグリフ順と文字マップを照合し、マーク位置の並びを揃えてから fontTools varLib で配布用の可変 TTF と Web 用の中間 TTF を生成します。いずれも `wght` は 100〜800、`opsz` は 14〜32（既定値 14）です。
-4. [webfont.strategy](../src/webfont/strategy.py) が文字をグループに分け、[webfont.variable](../src/webfont/variable.py) が可変 WOFF2 と `variable.css` を生成します。
-5. [package_release.py](../scripts/package_release.py) が配布ファイルを選別し、ZIP 内の順序・時刻・パーミッションを固定して、3 個の ZIP と SHA-256 の一覧を生成します。
+2. [font.build](../src/font/build.py) が Inter Variable と Noto Sans JP から本文と Display の各 8 ウェイトの中間マスターを作ります。和文の輪郭を一度だけ丸める組と、Web の英数字・比較用に従来の処理を使う組があります。
+3. [variable.build](../src/variable/build.py) が各マスターのグリフ順と文字マップを照合し、マーク位置の並びを揃えてから fontTools varLib で中間 TTF を生成します。いずれも `wght` は 100〜800、`opsz` は 14〜32（既定値 14）です。
+4. [variable.desktop](../src/variable/desktop.py) が Regular 基準の中間 TTF から、文字を分割せずに配布用 TTF を作ります。
+5. [webfont.strategy](../src/webfont/strategy.py) が文字をグループに分け、[webfont.variable](../src/webfont/variable.py) が可変 WOFF2 と `variable.css` を生成します。
+6. [package_release.py](../scripts/package_release.py) が配布ファイルを選別し、ZIP 内の順序・時刻・パーミッションを固定して、3 個の ZIP と SHA-256 の一覧を生成します。
 
 ## 本文と Display の統合
 
@@ -47,6 +48,14 @@ cp -R result-webfont/. "$dest/"
 | 和文の縦送り | +9 | 0 |
 
 `opsz` の中間値では両端の字形とメトリクスを補間します。配布用 TTF の既定インスタンスは本文用の Regular です。Web で両端を比較するときはブラウザの自動調整を無効にして `opsz` を明示してください。
+
+## デスクトップ用 TTF
+
+デスクトップ版と Web 版の和文には同じマスターを使います。Noto Sans JP の輪郭に縮小・位置調整を適用した後、座標を最後に一度だけ整数に丸めます。Display の和文は本文の輪郭を字間の違いに応じて整数単位で平行移動します。
+
+配布用 TTF は Regular（400）基準です。和文の輪郭には [Web 版と共通の処理](../src/variable/variations.py) を使い、400 から 100・800 への 2 本の差分にまとめます。誤差が 3 単位を超える場合は中間の補正も残します。光学サイズに依存する差分と縦横の送り幅は維持します。
+
+Inter 由来のグリフは合成時に改名された字形や代替字形も含めて照合し、輪郭差分の簡略化から除外します。ただし、1 つの TTF では欧文と和文が Noto Sans JP に基づくウェイト軸の変換（`avar`）を共有します。従来の TTF と比べて、一部のウェイトでは欧文の輪郭や送り幅にも丸めの差が生じます。
 
 ## Web フォントの分割
 
@@ -78,13 +87,13 @@ fontTools が右から左に書く言語のために保持する鏡像文字は�
 
 ## Web フォントの補間データ
 
-通常版と Lite 版で同じ最適化を行います。比較用の `webfont-reference` では全グループに配布用 TTF を使い、以下の補間データの変換は行いません。
+通常版と Lite 版で同じ最適化を行います。比較用の `webfont-reference` では全グループにウェイト軸を変換する前の中間 TTF（`unmapped`）を使い、以下の補間データの変換は行いません。
 
 ### 英数字・半角スペース・記号
 
 英数字はピリオドと半角スペース、数字と英字（`0V` や `1y`）の間でもカーニングが効くように、同じ WOFF2 に収録します。日本語の文中に半角スペースだけが含まれる場合も、このファイルが読み込まれることがあります。
 
-通常版・Lite 版の `latin` グループには [Inter 4.1 の元データ](../src/webfont/inter.py) を使います。配布用 TTF のサブセットと Inter のグリフ名を照合し、合成時に改名されたグリフや複合グリフの部品を対応付けます。輪郭と補間差分（`glyf`・`gvar`）、横送り（`hmtx`・`HVAR`）、グリフ分類と位置調整（`GDEF`・`GPOS`）を移植します。位置調整は対象グリフと処理の種類で対応付け、軸順とグリフ順に合わせて参照先を変換します。英数字以外の WOFF2、比較用 Web フォント、デスクトップ用 TTF にはこの処理を適用しません。
+通常版・Lite 版の `latin` グループには [Inter 4.1 の元データ](../src/webfont/inter.py) を使います。`unmapped` のサブセットと Inter のグリフ名を照合し、合成時に改名されたグリフや複合グリフの部品を対応付けます。輪郭と補間差分（`glyf`・`gvar`）、横送り（`hmtx`・`HVAR`）、グリフ分類と位置調整（`GDEF`・`GPOS`）を移植します。位置調整は対象グリフと処理の種類で対応付け、軸順とグリフ順に合わせて参照先を変換します。英数字以外の WOFF2、比較用 Web フォント、デスクトップ用 TTF にはこの処理を適用しません。
 
 CSS は従来どおり `font-weight: 100 800` で、`opsz` は 14〜32 です。太さ 100 と 800 は Inter の 125 と 775 に合わせ、それぞれ 200 と 700 まで直線的に変化させます。200〜700 は Inter と同じウェイトを指定します。
 
@@ -92,22 +101,20 @@ CSS は従来どおり `font-weight: 100 800` で、`opsz` は 14〜32 です。
 
 [ウェイトの調整](../src/webfont/calibrate.py) では、100〜800 の各整数ウェイトについて、前後の F2DOT14 座標から近接する 2 点を探します。Inter の連続的な設計座標との誤差を整数位置と両端で評価し、整数位置に 4 倍の重みを付けます。候補を実際にシリアライズして HarfBuzz で読み、Inter の正規化座標と一致するものだけを採用します。最後にマップの単調性を確認します。これにより小数ウェイトの補間時にも元の曲線を近似できます。
 
-全角・半角の代替字形など、合成フォント側に残る差分は本文・Display 各 8 点で新しいウェイト軸に合わせます。異体字選択（`aalt`）、全角（`fwid`）、半角（`hwid`）を除いても到達できるグリフと Inter 由来のグリフは、[差分の再符号化](../src/webfont/variations.py) から除外します。その他の対応する単純グリフは中間の補正を残して再符号化します。縦送りと和文用の位置調整も維持します。
+全角・半角の代替字形など、合成フォント側に残る差分は本文・Display 各 8 点で新しいウェイト軸に合わせます。異体字選択（`aalt`）、全角（`fwid`）、半角（`hwid`）を除いても到達できるグリフと Inter 由来のグリフは、[差分の再符号化](../src/variable/variations.py) から除外します。その他の対応する単純グリフは中間の補正を残して再符号化します。縦送りと和文用の位置調整も維持します。
 
 Inter が閉じ引用符（U+2019・U+201D）と同じ字形に割り当てる U+02BC・U+02EE を、英数字 WOFF2 内の文字マップにも残します。U+02EE を除くと Linux 版 Chromium で U+201D の描画位置が変わる場合があります。CSS の `unicode-range` は変更せず、これらの修飾文字は従来のグループから読み込みます。
 
 ### かな・漢字などのグループ
 
-Web 用のマスターでは、Noto Sans JP の輪郭に縮小・位置調整を適用した後、座標を最後に一度だけ整数に丸めます。Display の和文には本文と同じ輪郭を使い、字間の違いに応じてグリフ全体を整数単位で平行移動します。配布用 TTF と英数字グループの生成方法は変わりません。
-
 [分割処理](../src/webfont/variable.py) は、漢字・ひらがな・カタカナ（Unicode の Script が `Hani`・`Hira`・`Kana`）を含むグループに Thin（100）基準の中間 TTF を使います。記号のみのグループなどには Regular（400）基準の中間 TTF を使います。どちらも Noto Sans JP の `fvar` と `avar` から 8 ウェイトの設計座標を求めます。CSS で指定するウェイトは共通で、`normal` は 400 です。
 
 #### 輪郭差分と送り幅
 
-[補間データの変換](../src/webfont/variations.py) では、Thin 基準なら 100 から 800 までの差分を 1 本、Regular 基準なら 400 から 100・800 への差分を 2 本使います。漢字の差分も 1 単位の精度を保ち、4 単位刻みの丸めは行いません。
+[補間データの変換](../src/variable/variations.py) では、Thin 基準なら 100 から 800 までの差分を 1 本、Regular 基準なら 400 から 100・800 への差分を 2 本使います。漢字の差分も 1 単位の精度を保ち、4 単位刻みの丸めは行いません。
 
 - 本文側に 7 組のウェイト差分がある単純グリフのうち、全点の差分と補間の適用範囲を確認できるものを対象にします。光学サイズに依存する差分は残します。
-- 直線補間と元の輪郭との差が全マスターの全点で X・Y とも 3 単位以内なら、中間の輪郭差分を省きます。超える場合は補正を残し、各座標の誤差を 0.5 単位以内に抑えます。基準は Web 用中間 TTF で、1 em は 2,048 単位です。
+- 直線補間と元の輪郭との差が全マスターの全点で X・Y とも 3 単位以内なら、中間の輪郭差分を省きます。超える場合は補正を残し、各座標の誤差を 0.5 単位以内に抑えます。基準は各ウェイト軸に対応する中間 TTF で、1 em は 2,048 単位です。
 - [IUP](https://fonttools.readthedocs.io/en/latest/varLib/iup.html) で差分を省く場合は、送り幅などに関わる仮想点も含め、全点を完全に復元できることを確認します。合字や縦書きの字形にも同じルールを適用します。
 
 Thin 基準の[横送り](../src/webfont/advances.py)は、本文・Display の各 8 ウェイトの幅を `HVAR` に記録し、`gvar` の仮想点にも反映します。かな・約物に含まれる「…」「‧」には、Regular 基準のデータから変換した Inter の差分を使います。ブラウザでのピクセル単位の丸めにより、一部の漢字の表示幅が 1 px 変わる場合があります。
@@ -116,19 +123,20 @@ Thin 基準の[横送り](../src/webfont/advances.py)は、本文・Display の�
 
 #### 生成手順
 
-Nix は中間 TTF を自動生成します。Python で直接実行する場合は次の順に生成します。`--web` は `dist/ttf` の中間マスターを置き換えるため、先に配布用 TTF を作成します。
+Nix は中間 TTF を自動生成します。Python で直接実行する場合、`--precise` は `dist/ttf` の中間マスターを置き換えるため、先に英数字と比較用の `dist/unmapped` を作ります。
 
 ```sh
 export PYTHONPATH="$PWD/src"
 python -m font.build all
-python -m variable.build font --output dist/variable
-python -m font.build all --web
+python -m variable.build font --output dist/unmapped
+python -m font.build all --precise
 python -m variable.build font --mapped --output dist/mapped
+python -m variable.desktop --mapped-input dist/mapped --output dist/variable
 python -m variable.build web --mapped-input dist/mapped --output dist/webfont
 python -m variable.build check --mapped-input dist/mapped --output dist/webfont
 ```
 
-`--reference` の場合は `--mapped-input` を省略します。
+`web` は `dist/unmapped` を英数字の生成に使い、`check` は `dist/variable` の配布用 TTF と送り幅を照合します。`--reference` の場合はどちらも `dist/unmapped` を使い、`--mapped-input` を省略します。
 
 ## Web フォントの Lite 版
 
@@ -147,7 +155,7 @@ cat result-benchmark/benchmark.md
 cat result-benchmark/lite/benchmark.md
 ```
 
-同じ 16 個のマスターと依存関係を使って比較用と配布用の Web フォントをビルドし、[サンプル文面](../benchmarks/samples.json) ごとに比較します。
+同じ元フォントと依存関係を使って比較用と配布用の Web フォントをビルドし、[サンプル文面](../benchmarks/samples.json) ごとに比較します。
 [ベンチマーク](../benchmarks/benchmark.py) は生成された CSS と WOFF2 を読み、次の値を算出します。出力先ごとに次の 2 組を比較します。
 
 - ルートでは `webfont-reference` と通常版を比較します。分割方法と補間データの両方の違いが含まれます。
@@ -243,7 +251,7 @@ nix develop -c python benchmarks/benchmark.py \
 | `fonts-lite` | Lite 版の軸・文字マップ・横送り・字間と、除外対象の機能やテーブルが残っていないことを確認 |
 | `release` | WOFF2 の連番と参照先、アーカイブの構成と CRC を確認 |
 
-[マスターとの照合](../scripts/check_masters.py) では、配布用と Web 用の可変 TTF を本文・Display の各 8 ウェイトに設定します。静的マスターに対し、全収録文字の縦送りが一致し、横送りとサンプル文のグリフ配置の差が丸めを考慮して 1 フォント単位以内であることを確認します。ウェイト 400 ではこれらも完全一致を求めます。
+[マスターとの照合](../scripts/check_masters.py) では、配布用 TTF と各中間 TTF を本文・Display の各 8 ウェイトに設定します。静的マスターに対し、全収録文字の縦送りが一致し、横送りとサンプル文のグリフ配置の差が丸めを考慮して 1 フォント単位以内であることを確認します。ウェイト 400 ではこれらも完全一致を求めます。
 
 [組版の検査](../src/webfont/metrics.py) では、通常版・Lite 版の英数字 WOFF2 を復元し、100〜800 の全 701 整数ウェイトと光学サイズ 14・23・32 の全 2,103 組で Inter と照合します。正規化座標、CSS 対象の 103 文字の輪郭と横送り、カーニングを有効・無効にしたサンプル文字列の配置が一致することを確認します。通常版の縦送りは配布用 TTF と照合します。小数ウェイトについても 1/16 刻みで確認し、正規化座標の差が 1/16,384 以内であることを求めます。
 

@@ -1,4 +1,4 @@
-"""Re-encode the weight-only part of two-axis gvar deltas for better WOFF2 compression."""
+"""Re-encode the weight-only part of two-axis gvar deltas for desktop and web fonts."""
 
 from fontTools.ttLib.tables.TupleVariation import TupleVariation
 from fontTools.varLib.iup import iup_delta

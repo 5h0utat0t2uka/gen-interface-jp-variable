@@ -15,10 +15,10 @@ from typing import Iterable, NamedTuple
 
 from fontTools import subset
 from parallel import deferred_signals, run_parallel
+from variable.variations import compact_metrics, optimize_outlines, rebase_variations
 from webfont.advances import sync_advances
 from webfont.coverage import include_selectors, reachable, references, trim_references
 from webfont.inter import QUOTE_ALIASES, use_native_inter
-from webfont.variations import compact_metrics, optimize_outlines, rebase_variations
 
 logging.getLogger("fontTools.ttLib.tables.otTables").setLevel(logging.ERROR)
 

@@ -1,4 +1,4 @@
-"""Web master precision and separation from the desktop build."""
+"""Precision masters for desktop and precise fonts."""
 
 import copy
 
@@ -9,18 +9,18 @@ from font.build import (
     FAMILIES,
     _parallel_task_command,
     _parse_args,
-    _web_outline_shifts,
+    _outline_shifts,
     _write_noto_geometry,
 )
 
 
-def test_web_masters_are_opt_in_and_propagated_to_workers():
+def test_precision_masters_are_opt_in_and_propagated_to_workers():
     task = (("normal", "display"), 400, "Regular", 465)
-    assert not _parse_args([]).web
-    assert "--web" not in _parallel_task_command(task)
-    args = _parse_args(["all", "--web", "--jobs", "2"])
-    worker = _parse_args(_parallel_task_command(task, web=args.web)[3:])
-    assert worker.web and worker.jobs == 1
+    assert not _parse_args([]).precise
+    assert "--precise" not in _parallel_task_command(task)
+    args = _parse_args(["all", "--precise", "--jobs", "2"])
+    worker = _parse_args(_parallel_task_command(task, precise=args.precise)[3:])
+    assert worker.precise and worker.jobs == 1
     assert worker.selection == ["all", "Regular"]
 
 
@@ -33,7 +33,7 @@ def test_outline_shifts_keep_source_precision(synthetic_ttf):
         "glyphSpacing": {"あ": (10, 20)},
     }
     synthetic_ttf["hmtx"]["uni30A2"] = (0, 0)
-    shifts = _web_outline_shifts(
+    shifts = _outline_shifts(
         synthetic_ttf, family, {"uni3001": (-123, -456), "uni3042": (-50, -100)},
     )
     assert shifts["uni3001"] == pytest.approx(-123 * 0.34 + 22.5)

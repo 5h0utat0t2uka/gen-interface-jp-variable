@@ -12,8 +12,8 @@ from fontTools.varLib.instancer import instantiateVariableFont
 from fontTools.varLib.models import piecewiseLinearMap
 from fontTools.varLib.varStore import NO_VARIATION_INDEX, OnlineVarStoreBuilder
 
+from variable.variations import rebase_variations
 from webfont.coverage import REFERENCE_LETTERS
-from webfont.variations import rebase_variations
 
 
 def _advance(layer):
