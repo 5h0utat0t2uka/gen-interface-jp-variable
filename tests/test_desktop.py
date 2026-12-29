@@ -6,7 +6,7 @@ from fontTools import subset, varLib
 from fontTools.ttLib import TTFont
 
 from font import build as base
-from variable.build import FILE, designspace
+from variable.build import FILE, MICRO, designspace
 from variable.desktop import build_desktop, inter_glyphs
 
 
@@ -49,6 +49,7 @@ def test_desktop_rebases_only_japanese_outlines(synthetic_ttf, tmp_path, monkeyp
             points[1] = x + round(100 * source.location["Weight"]), y + i // 8
             master["hmtx"][name] = 1100 + i ** 2, 0
     vf, _, _ = varLib.build(space, optimize=False)
+    vf["fvar"].axes[1].minValue = MICRO
     vf.save(tmp_path / FILE)
     original = (tmp_path / FILE).read_bytes()
     out = tmp_path / "desktop"

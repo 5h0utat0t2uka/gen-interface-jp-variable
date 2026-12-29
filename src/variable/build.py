@@ -10,6 +10,7 @@ from fontTools.designspaceLib import DesignSpaceDocument
 from fontTools.ttLib import TTFont
 
 from font import build as base
+from variable.micro import MICRO, add_micro
 
 FAMILY = "Gen Interface JP Variable"
 STEM = FAMILY.replace(" ", "")
@@ -153,24 +154,26 @@ def _build_font(path, *, mapped, thin=False):
         4: full_name, 6: postscript, 16: FAMILY, 17: style, 25: STEM,
     }.items():
         names.setName(value, key, 3, 1, 0x409)
+    if mapped:
+        add_micro(vf)
     base._validate_font_integrity(vf, path.name)
     vf.save(path)
-    verify_font(path, thin=thin)
+    verify_font(path, thin=thin, minimum=MICRO if mapped else TEXT)
     if thin:
         actual = hb.Font(hb.Face(path.read_bytes()))
         if any(_normalized_weight(actual, w) != pos for w, pos in weights):
             raise ValueError("Serialized Japanese weight mapping missed a master")
 
 
-def axis_check(font, *, weight_bounds=REGULAR_BOUNDS):
+def axis_check(font, *, weight_bounds=REGULAR_BOUNDS, minimum=MICRO):
     axes = [(a.axisTag, a.minValue, a.defaultValue, a.maxValue) for a in font["fvar"].axes]
-    if axes != [("wght", *weight_bounds), ("opsz", TEXT, TEXT, DISPLAY)] or "gvar" not in font:
+    if axes != [("wght", *weight_bounds), ("opsz", minimum, TEXT, DISPLAY)] or "gvar" not in font:
         raise ValueError(f"Unexpected variation data: {axes}")
 
 
-def verify_font(path, *, thin=False):
+def verify_font(path, *, thin=False, minimum=MICRO):
     with TTFont(path) as font:
-        axis_check(font, weight_bounds=THIN_BOUNDS if thin else REGULAR_BOUNDS)
+        axis_check(font, weight_bounds=THIN_BOUNDS if thin else REGULAR_BOUNDS, minimum=minimum)
         cmap = font.getBestCmap()
         for char in "Aか日":
             name = cmap[ord(char)]
@@ -178,7 +181,7 @@ def verify_font(path, *, thin=False):
             for tag in ("wght", "opsz"):
                 if not any(set(layer.axes) == {tag} for layer in layers):
                     raise ValueError(f"Missing {tag} deltas: {char}")
-        print(f"{path.name}: {len(cmap)} codepoints, wght 100–800, opsz {TEXT}–{DISPLAY}")
+        print(f"{path.name}: {len(cmap)} codepoints, wght 100–800, opsz {minimum}–{DISPLAY}")
 
 
 if __name__ == "__main__":

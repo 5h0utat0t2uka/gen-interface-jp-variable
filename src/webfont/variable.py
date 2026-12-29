@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 from fontTools.ttLib import TTFont
 from fontTools.unicodedata import mirrored, script
 
-from variable.build import FAMILY, THIN_BOUNDS, THIN_FILE, axis_check, licenses, verify_font
+from variable.build import FAMILY, MICRO, TEXT, THIN_BOUNDS, THIN_FILE, axis_check, licenses, verify_font
 from webfont import build as web
 from webfont.calibrate import LATIN_BOUNDS
 from webfont.coverage import check_coverage, references, variation_sequences
@@ -87,7 +87,8 @@ def check_regrouping(thin_path, tasks, lite):
 
 
 def check(path, out, *, mapped_path=None, reference=False, lite=False):
-    verify_font(path)
+    minimum = TEXT if reference else MICRO
+    verify_font(path, minimum=minimum)
     if not reference:
         import uharfbuzz as hb
         from webfont.metrics import check_latin, check_metrics
@@ -114,7 +115,7 @@ def check(path, out, *, mapped_path=None, reference=False, lite=False):
             elif is_thin:
                 axis_check(font, weight_bounds=THIN_BOUNDS)
             else:
-                axis_check(font)
+                axis_check(font, minimum=minimum)
             if ("avar" in font) != (task.rebase or task.latin):
                 raise ValueError(f"Unexpected weight mapping: {target}")
             expected = set(points)
