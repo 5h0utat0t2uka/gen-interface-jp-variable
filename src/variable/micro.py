@@ -46,6 +46,14 @@ def japanese_glyphs(font):
     return names
 
 
+def horizontal_phantoms(support, coordinates, left, right):
+    """Set the advance and horizontal origin, leaving contours and vertical metrics intact."""
+    points = [None] * len(coordinates)
+    points[-4] = (left, 0)
+    points[-3] = (right, 0)
+    return TupleVariation(support, points)
+
+
 def add_micro(font, *, japanese=None):
     """Extend only the negative opsz region, leaving the 16 masters intact."""
     axes = font["fvar"].axes
@@ -83,9 +91,7 @@ def add_micro(font, *, japanese=None):
         # Mirror the advance in gvar, centering the ink via the horizontal
         # phantom points. No contour points or vertical metrics are moved.
         layers = font["gvar"].variations[name]
-        points = [None] * len(layers[0].coordinates)
         half = extra // 2
-        points[-4:-2] = [(-half, 0), (extra - half, 0)]
-        layers.append(TupleVariation(_SUPPORT, points))
+        layers.append(horizontal_phantoms(_SUPPORT, layers[0].coordinates, -half, extra - half))
     store.VarData.append(buildVarData([display, len(supports)], rows))
     store.VarDataCount = len(store.VarData)

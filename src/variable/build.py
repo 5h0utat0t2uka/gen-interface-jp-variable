@@ -1,4 +1,4 @@
-"""Build and check a variable family with weight and optical size axes."""
+"""Build and check a variable family with weight, optical size and punctuation width axes."""
 import argparse
 import logging
 import shutil
@@ -11,6 +11,7 @@ from fontTools.ttLib import TTFont
 
 from font import build as base
 from variable.micro import MICRO, add_micro
+from variable.punctuation import DEFAULT, PUNCTUATION_AXIS, add_pnwd
 
 FAMILY = "Gen Interface JP Variable"
 STEM = FAMILY.replace(" ", "")
@@ -156,6 +157,7 @@ def _build_font(path, *, mapped, thin=False):
         names.setName(value, key, 3, 1, 0x409)
     if mapped:
         add_micro(vf)
+        add_pnwd(vf)
     base._validate_font_integrity(vf, path.name)
     vf.save(path)
     verify_font(path, thin=thin, minimum=MICRO if mapped else TEXT)
@@ -167,7 +169,10 @@ def _build_font(path, *, mapped, thin=False):
 
 def axis_check(font, *, weight_bounds=REGULAR_BOUNDS, minimum=MICRO):
     axes = [(a.axisTag, a.minValue, a.defaultValue, a.maxValue) for a in font["fvar"].axes]
-    if axes != [("wght", *weight_bounds), ("opsz", minimum, TEXT, DISPLAY)] or "gvar" not in font:
+    expected = [("wght", *weight_bounds), ("opsz", minimum, TEXT, DISPLAY)]
+    if minimum == MICRO:  # The unmapped reference retains the original two axes.
+        expected.append((PUNCTUATION_AXIS, 50, DEFAULT, 100))
+    if axes != expected or "gvar" not in font:
         raise ValueError(f"Unexpected variation data: {axes}")
 
 
@@ -181,7 +186,8 @@ def verify_font(path, *, thin=False, minimum=MICRO):
             for tag in ("wght", "opsz"):
                 if not any(set(layer.axes) == {tag} for layer in layers):
                     raise ValueError(f"Missing {tag} deltas: {char}")
-        print(f"{path.name}: {len(cmap)} codepoints, wght 100–800, opsz {minimum}–{DISPLAY}")
+        summary = ", ".join(f"{a.axisTag} {a.minValue:g}–{a.maxValue:g}" for a in font["fvar"].axes)
+        print(f"{path.name}: {len(cmap)} codepoints, {summary}")
 
 
 if __name__ == "__main__":

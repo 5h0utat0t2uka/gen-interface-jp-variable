@@ -195,8 +195,8 @@ def check_latin(desktop, subset, points, *, lite=False):
         web.set_variations(location)
         desktop.set_variations(location)
         # Native Inter stops at Text. Below it only Japanese alternates vary.
-        weight, optical = web.get_var_coords_normalized()
-        if [weight, max(0, optical)] != inter.get_var_coords_normalized()[::-1]:
+        weight, optical, punctuation = web.get_var_coords_normalized()
+        if punctuation != 0 or [weight, max(0, optical)] != inter.get_var_coords_normalized()[::-1]:
             raise ValueError(f"Inter axis mismatch at {location}")
         for cp, src, dst, original in glyphs:
             if web.get_glyph_h_advance(dst) != inter.get_glyph_h_advance(src):

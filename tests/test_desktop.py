@@ -1,4 +1,4 @@
-"""Exercise the desktop export on a small, two-axis font."""
+"""Exercise the desktop export on a small variable font."""
 from copy import deepcopy
 
 import pytest
@@ -8,6 +8,7 @@ from fontTools.ttLib import TTFont
 from font import build as base
 from variable.build import FILE, MICRO, designspace
 from variable.desktop import build_desktop, inter_glyphs
+from variable.punctuation import add_axis
 
 
 def test_inter_names_follow_aliases_exclusions_and_alternates():
@@ -50,12 +51,18 @@ def test_desktop_rebases_only_japanese_outlines(synthetic_ttf, tmp_path, monkeyp
             master["hmtx"][name] = 1100 + i ** 2, 0
     vf, _, _ = varLib.build(space, optimize=False)
     vf["fvar"].axes[1].minValue = MICRO
+    add_axis(vf)
     vf.save(tmp_path / FILE)
     original = (tmp_path / FILE).read_bytes()
     out = tmp_path / "desktop"
     build_desktop(tmp_path, out)
     assert (tmp_path / FILE).read_bytes() == original
     with TTFont(tmp_path / FILE) as before, TTFont(out / FILE) as after:
+        axis = after["fvar"].axes[-1]
+        assert (axis.axisTag, axis.minValue, axis.defaultValue, axis.maxValue) == ("PNWD", 50, 83, 100)
+        assert after["name"].getName(axis.axisNameID, 3, 1, 0x411).toUnicode() == "約物幅"
+        assert after["STAT"].table.DesignAxisRecord.Axis[-1].AxisTag == "PNWD"
+        assert {i.coordinates["PNWD"] for i in after["fvar"].instances} == {83}
         for tag in ("cmap", "glyf", "fvar", "avar", "hmtx", "HVAR"):
             assert before.reader[tag] == after.reader[tag]
         for name in ("A", "uni3042", "uni4E00"):

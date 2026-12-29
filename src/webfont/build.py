@@ -16,6 +16,7 @@ from typing import Iterable, NamedTuple
 from fontTools import subset
 from parallel import deferred_signals, run_parallel
 from variable.micro import add_micro, japanese_glyphs
+from variable.punctuation import add_pnwd, punctuation_glyphs
 from variable.variations import compact_metrics, optimize_outlines, rebase_variations
 from webfont.advances import sync_advances
 from webfont.coverage import include_selectors, reachable, references, trim_references
@@ -203,6 +204,7 @@ def build_woff2_subset(task: SubsetTask) -> None:
     if task.latin:
         # fwid alternates lose their Japanese cmap entries after subsetting.
         japanese = japanese_glyphs(font)
+        punctuation = punctuation_glyphs(font)
         points.update(QUOTE_ALIASES)
     if task.latin or task.rebase:
         points = include_selectors(font, points)
@@ -220,6 +222,7 @@ def build_woff2_subset(task: SubsetTask) -> None:
     elif task.latin:
         use_native_inter(font, options, _protected_latin_glyphs(font))
         add_micro(font, japanese=japanese.intersection(font.getGlyphOrder()))
+        add_pnwd(font, punctuation=punctuation)
     out_path = Path(task.target)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     subset.save_font(font, str(out_path), options)

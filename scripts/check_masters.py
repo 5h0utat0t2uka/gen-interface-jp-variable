@@ -3,9 +3,11 @@ import sys
 from pathlib import Path
 
 import uharfbuzz as hb
+from fontTools.ttLib import TTFont
 
 from font import build as base
 from variable.build import FILE, MICRO, TEXT, THIN_FILE
+from variable.punctuation import PUNCTUATION_AXIS, position_values
 from webfont.calibrate import inter_weight
 from webfont.metrics import _positions
 
@@ -77,12 +79,19 @@ def check_master(variable, path, location):
     # Fractional weight coordinates and integer deltas can round advances
     # at intermediate weights. Both endpoints must match exactly at Regular.
     tolerance = 0 if location["wght"] == 400 else 1
+    # PNWD 83 bakes 34% of each static vhal adjustment into the default
+    # vertical metrics. The two-axis comparison build keeps the full height.
+    cuts = {}
+    if any(a.tag == PUNCTUATION_AXIS for a in variable.face.axis_infos):
+        with TTFont(path) as master:
+            cuts = {master.getGlyphID(n): round(value.YAdvance * base.RUNTIME_PALT_BASE_SCALE)
+                    for n, value in position_values(master, "vhal")[1].items()}
     for cp in static.face.unicodes:
         src = static.get_nominal_glyph(cp)
         dst = variable.get_nominal_glyph(cp)
         if abs(static.get_glyph_h_advance(src) - variable.get_glyph_h_advance(dst)) > tolerance:
             raise ValueError(f"Horizontal advance mismatch U+{cp:04X} at {location}")
-        if static.get_glyph_v_advance(src) != variable.get_glyph_v_advance(dst):
+        if static.get_glyph_v_advance(src) - cuts.get(src, 0) != variable.get_glyph_v_advance(dst):
             raise ValueError(f"Vertical advance mismatch U+{cp:04X} at {location}")
 
     for text in ("AVATAR To 0V 1y", "「ちょっと、キャット！」", "新作コレクション 2026"):
