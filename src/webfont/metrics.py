@@ -8,16 +8,17 @@ import uharfbuzz as hb
 from fontTools.pens.recordingPen import RecordingPen
 
 from font.build import INTER_VARIABLE, WEIGHTS
-from variable.build import DISPLAY, TEXT
+from variable.build import DISPLAY, MICRO, TEXT
 from variable.variations import MAX_RESIDUAL
 from webfont.calibrate import GRID, inter_weight
 from webfont.coverage import COMBINING_MARKS, variation_sequences
 from webfont.inter import QUOTE_ALIASES
-from webfont.strategy import KANA_PUNCTUATION, LATIN
+from webfont.strategy import KANA_PUNCTUATION, LATIN, LATIN_MARKS
 
 # Check intermediate weights on both sides of the default, including the
 # Latin hinting regression case at 675.
 _WEIGHTS = [weight for weight, _, _ in WEIGHTS] + [175, 450, 675]
+_SIZES = (MICRO, (MICRO + TEXT) / 2, TEXT, (TEXT + DISPLAY) / 2, DISPLAY)
 _KANA_FEATURES = ({"kern": True}, {"kern": True, "ss09": True}, {"kern": True, "halt": True})
 _LATIN_FEATURES = (
     {"kern": True}, {"kern": False}, {"kern": True, "tnum": True},
@@ -88,7 +89,7 @@ def check_metrics(source, subset, points, *, lite=False, desktop=None):
     if latin and set(latin) != LATIN.intersection(source.face.unicodes):
         raise ValueError("Latin letters, digits, spaces and punctuation must share one subset")
 
-    for weight, size in product(_WEIGHTS, (TEXT, (TEXT + DISPLAY) / 2, DISPLAY)):
+    for weight, size in product(_WEIGHTS, _SIZES):
         location = {"wght": weight, "opsz": size}
         source.set_variations(location)
         web.set_variations(location)
@@ -188,12 +189,14 @@ def check_latin(desktop, subset, points, *, lite=False):
             raise ValueError(f"Fractional Inter axis mismatch at {w}")
     glyphs = [(cp, inter.get_nominal_glyph(cp), web.get_nominal_glyph(cp),
                desktop.get_nominal_glyph(cp)) for cp in points]
-    for w, size in product(range(100, 801), (TEXT, (TEXT + DISPLAY) / 2, DISPLAY)):
+    for w, size in product(range(100, 801), _SIZES):
         location = {"wght": w, "opsz": size}
         inter.set_variations({"wght": inter_weight(w), "opsz": size})
         web.set_variations(location)
         desktop.set_variations(location)
-        if web.get_var_coords_normalized() != inter.get_var_coords_normalized()[::-1]:
+        # Native Inter stops at Text. Below it only Japanese alternates vary.
+        weight, optical, punctuation = web.get_var_coords_normalized()
+        if punctuation != 0 or [weight, max(0, optical)] != inter.get_var_coords_normalized()[::-1]:
             raise ValueError(f"Inter axis mismatch at {location}")
         for cp, src, dst, original in glyphs:
             if web.get_glyph_h_advance(dst) != inter.get_glyph_h_advance(src):
@@ -203,14 +206,14 @@ def check_latin(desktop, subset, points, *, lite=False):
             if not lite and web.get_glyph_v_advance(dst) != desktop.get_glyph_v_advance(original):
                 raise ValueError(f"Vertical advance mismatch U+{cp:04X} at {location}")
 
-        for text in ("AVATAR To 0V 1y. A", "0123456789 50% OFF", "“Type” – ¥1,250"):
+        for text in ("AVATAR To 0V 1y. A", "0123456789 50% OFF", "“Type” – ¥1,250", "x\u0323", "x\u0304\u0301"):
             for features in ({"kern": True}, {"kern": False}):
                 if _positions(web, text, features) != _positions(inter, text, features):
                     raise ValueError(f"Inter position mismatch for {text} at {location}")
 
         if w not in _WEIGHTS:
             continue
-        for left, right in product(points, repeat=2):
+        for left, right in product(sorted(set(points) - LATIN_MARKS), repeat=2):
             text = chr(left) + chr(right)
             for features in _LATIN_FEATURES:
                 width = "fwid" in features or "hwid" in features
@@ -218,4 +221,4 @@ def check_latin(desktop, subset, points, *, lite=False):
                 actual = _positions(web, text, features)
                 if actual != expected and not (width and _width_match(expected, actual)):
                     raise ValueError(f"Latin pair mismatch {text!r} at {location} with {features}")
-    print("Checked Inter outlines, advances and kerning at 701 weights × 3 optical sizes")
+    print(f"Checked Inter outlines, advances and kerning at 701 weights × {len(_SIZES)} optical sizes")

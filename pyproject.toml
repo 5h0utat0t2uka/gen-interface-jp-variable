@@ -1,12 +1,12 @@
 [project]
 name = "gen-interface-jp-variable"
-version = "0.14.0"
+version = "0.15.0"
 description = "Variable Gen Interface JP fonts for desktop and self-hosted web use."
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.11"
 dependencies = [
-    "ofl-font-baker>=0.4.11",
+    "ofl-font-baker>=0.4.12",
     "fonttools>=4.67.0",
     "brotli>=1.2.1",
     "uharfbuzz>=0.57.0",

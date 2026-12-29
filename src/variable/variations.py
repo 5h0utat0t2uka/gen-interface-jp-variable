@@ -1,4 +1,4 @@
-"""Re-encode the weight-only part of two-axis gvar deltas for desktop and web fonts."""
+"""Re-encode the weight-only part of gvar deltas for desktop and web fonts."""
 
 from fontTools.ttLib.tables.TupleVariation import TupleVariation
 from fontTools.varLib.iup import iup_delta
@@ -79,7 +79,7 @@ def rebase_variations(font, *, preserve=frozenset(), linearize=True, bounds=(-1,
         # Each tuple contributes additively. Only the pure weight tuples
         # have the original nested supports. Keep the optical size and
         # cross-axis corrections intact, including their phantom points.
-        layers = [layer for layer in variations[name] if "opsz" not in layer.axes]
+        layers = [layer for layer in variations[name] if set(layer.axes) == {"wght"}]
         if len(layers) != 7 or glyf[name].isComposite():
             continue
         if any(None in layer.coordinates for layer in layers):
@@ -96,8 +96,8 @@ def rebase_variations(font, *, preserve=frozenset(), linearize=True, bounds=(-1,
             encoded = [_rebase_side(side) for side in sides]
         residuals = [layer for corrections, _ in encoded for layer in corrections]
         ramps = [layer for _, ramp in encoded for layer in ramp]
-        optical = [layer for layer in variations[name] if "opsz" in layer.axes]
-        variations[name] = residuals + ramps + optical
+        other = [layer for layer in variations[name] if set(layer.axes) != {"wght"}]
+        variations[name] = residuals + ramps + other
 
 
 def compact_metrics(font):

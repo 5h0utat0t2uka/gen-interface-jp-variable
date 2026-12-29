@@ -4,9 +4,15 @@ from collections.abc import Iterable
 
 from webfont.build import WebFontSubset, build_google_japanese_subset_plan
 
+# Inter 4.1 mark and mkmk anchors need the base and combining glyphs in
+# one font. Include the encoded marks covered by those positioning lookups.
+LATIN_MARKS = {
+    0x0300, 0x0301, 0x0302, 0x0303, 0x0304, 0x0306, 0x0307, 0x0308, 0x0309, 0x030A,
+    0x030C, 0x030F, 0x0323, 0x0326, 0x0327, 0x0328, 0x0347, 0x0357, 0x035E, 0x035F,
+}
 # A space, an uppercase N, or a common punctuation mark should never pull in
 # kana or kanji for an English page. Keep the alphabet together for kerning.
-LATIN = set(range(0x20, 0x7F)) | set(map(ord, "\u00a0¥‘’“”–—"))
+LATIN = LATIN_MARKS | set(range(0x20, 0x7F)) | set(map(ord, "\u00a0¥‘’“”–—"))
 # Pair positioning only works within a single face. Include the punctuation
 # used by the Japanese kern pairs, including U+2027 and fullwidth ， and ．.
 KANA_PUNCTUATION = set(range(0x3040, 0x3100)) | set(

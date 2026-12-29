@@ -155,6 +155,7 @@
               ln -s ${precisionMasters} dist/ttf
               python ${./scripts/check_masters.py} ${mapped} ${variable}
               python -m variable.build check ${checkInputs} --output ${webfont}
+              python ${./scripts/check_pnwd.py} ${variable} ${webfont} ${webfont-lite}
               touch "$out"
             '';
           };

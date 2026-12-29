@@ -123,9 +123,14 @@ def _widths(font, inter, names, refit):
     table.VarStore = builder.finish()
 
 
-def _coverage(lookup):
-    return {n for sub in lookup.SubTable
-            for n in getattr(sub, "ExtSubTable", sub).Coverage.glyphs}
+def _lookup_key(lookup):
+    # varLib can wrap a lookup in ExtensionPos when offsets grow. Match
+    # the underlying lookup and its input glyphs, regardless of wrapping.
+    kind = getattr(lookup.SubTable[0], "ExtensionLookupType", lookup.LookupType)
+    key = {4: "MarkCoverage", 6: "Mark1Coverage"}.get(kind, "Coverage")
+    coverage = {glyph for sub in lookup.SubTable
+                for glyph in getattr(getattr(sub, "ExtSubTable", sub), key).glyphs}
+    return kind, coverage
 
 
 def _positioning(font, inter, refit):
@@ -135,17 +140,19 @@ def _positioning(font, inter, refit):
     lookups = target.LookupList.Lookup
     replace = {}
     for lookup in native.LookupList.Lookup:
-        matches = [i for i, other in enumerate(lookups)
-                   if lookup.LookupType == other.LookupType and _coverage(lookup) == _coverage(other)]
+        key = _lookup_key(lookup)
+        matches = [i for i, other in enumerate(lookups) if _lookup_key(other) == key]
         if len(matches) != 1 or matches[0] in replace or lookups[matches[0]].LookupFlag != lookup.LookupFlag:
             raise ValueError("Cannot identify unique Inter positioning lookup")
         replace[matches[0]] = lookup
 
     gdef = font["GDEF"].table
     source = inter["GDEF"].table
-    if gdef.GlyphClassDef or gdef.MarkGlyphSetsDef or source.MarkGlyphSetsDef:
-        raise ValueError("Unexpected Latin class or mark filtering data")
-    gdef.GlyphClassDef = source.GlyphClassDef
+    # ofl-font-baker 0.4.12+ retains Inter's classes in the merged font.
+    if gdef.GlyphClassDef != source.GlyphClassDef:
+        raise ValueError("Merged Latin glyph classes differ from Inter")
+    if gdef.MarkGlyphSetsDef != source.MarkGlyphSetsDef:
+        raise ValueError("Merged Latin mark filtering sets differ from Inter")
     builder = OnlineVarStoreBuilder(["wght", "opsz"])
     # Drop the obsolete variation indices before collecting the remaining ones.
     for i in replace:

@@ -131,16 +131,17 @@ def test_cumulative_error_above_limit_keeps_corrections_on_both_sides():
 
 
 @pytest.mark.parametrize("linearize", [True, False])
-def test_optical_and_cross_axis_tuples_survive_weight_rebasing(linearize):
+def test_optical_punctuation_and_cross_axis_tuples_survive_weight_rebasing(linearize):
     weights = _layers()
     for v in weights:
         v.coordinates[:3] = [(0, 0)] * 3
     weights[0].coordinates[1] = (1, 0)
     optical = TupleVariation({"opsz": (0, 1, 1)}, [(4, 2)] * 3 + [(2, 0), (-10, 0), (0, 1), (0, 2)])
     cross = TupleVariation({"opsz": (0, 1, 1), **weights[0].axes}, [(1, 2)] * 7)
-    original = [optical, *weights, cross]
+    punctuation = TupleVariation({"PNWD": (-1, -1, 0)}, [None] * 3 + [(4, 0), (-6, 0), (0, 0), (0, 0)])
+    original = [optical, *weights, cross, punctuation]
     result = _rebase(original, linearize=linearize)
-    assert result == _rebase(weights, linearize=linearize) + [optical, cross]
+    assert result == _rebase(weights, linearize=linearize) + [optical, cross, punctuation]
     for t in (-1, -.75, -.25, 0, .5, 1):
         for size in (0, .5, 1):
             before, after = _delta(original, t, size), _delta(result, t, size)
