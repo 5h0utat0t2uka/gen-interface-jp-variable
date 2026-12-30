@@ -15,10 +15,10 @@
 | 最新版（ZIP） | 用途 |
 | --- | --- |
 | [Web 通常版](https://github.com/5h0utat0t2uka/gen-interface-jp-variable/releases/latest/download/gen-interface-jp-variable-webfont.zip) | 縦書きや任意合字（`dlig`）を使うサイト向け |
-| [Web Lite 版](https://github.com/5h0utat0t2uka/gen-interface-jp-variable/releases/latest/download/gen-interface-jp-variable-webfont-lite.zip) | 横書き向け。縦書き機能と任意合字を省いた軽量版 |
+| [Web 軽量版](https://github.com/5h0utat0t2uka/gen-interface-jp-variable/releases/latest/download/gen-interface-jp-variable-webfont-lite.zip) | 縦書き機能と任意合字を省いた軽量版 |
 | [デスクトップ版](https://github.com/5h0utat0t2uka/gen-interface-jp-variable/releases/latest/download/gen-interface-jp-variable-ttf.zip) | アプリ用の可変フォント（TTF） |
 
-[過去のリリースと SHA256SUMS](https://github.com/5h0utat0t2uka/gen-interface-jp-variable/releases) · [ファイルの検証方法](docs/ARCHITECTURE.md#ファイルの検証方法)
+[ファイルの検証方法](docs/ARCHITECTURE.md#ファイルの検証方法)
 
 ## Web で使う
 
@@ -51,7 +51,7 @@ h1 {
 対応ブラウザでは文字サイズに応じて光学サイズが自動で変わります。
 光学サイズも指定する場合は `font-variation-settings: "opsz" 14, "PNWD" 70;` のようにまとめて書きます。`PNWD` は大文字で指定します。
 
-[約物幅と縦書きの仕様](docs/ARCHITECTURE.md#約物幅pnwd) · [ビルドとテストの手順](docs/ARCHITECTURE.md)
+[ビルドとテストの手順](docs/ARCHITECTURE.md)
 
 ## ライセンス
 
