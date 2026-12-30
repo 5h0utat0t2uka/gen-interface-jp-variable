@@ -1,6 +1,6 @@
 # Gen Interface JP Variable
 
-[![Release](https://img.shields.io/github/v/release/5h0utat0t2uka/gen-interface-jp-variable)](https://github.com/5h0utat0t2uka/gen-interface-jp-variable/releases/latest)
+[![Release](https://img.shields.io/github/v/release/5h0utat0t2uka/gen-interface-jp-variable)](https://github.com/5h0utat0t2uka/gen-interface-jp-variable/releases/latest) [![Downloads](https://img.shields.io/github/downloads/5h0utat0t2uka/gen-interface-jp-variable/total)](https://github.com/5h0utat0t2uka/gen-interface-jp-variable/releases)
 [![CI](https://github.com/5h0utat0t2uka/gen-interface-jp-variable/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/5h0utat0t2uka/gen-interface-jp-variable/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/5h0utat0t2uka/gen-interface-jp-variable/actions/workflows/github-code-scanning/codeql/badge.svg)](https://github.com/5h0utat0t2uka/gen-interface-jp-variable/actions/workflows/github-code-scanning/codeql)
 
